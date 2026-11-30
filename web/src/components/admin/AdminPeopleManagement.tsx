@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, RefreshCw, Trash2 } from 'lucide-react';
+import { Eye, Mail, RefreshCw, Trash2 } from 'lucide-react';
 import {
   AdminConfirmDialog,
   AdminStatusBadge,
@@ -675,11 +675,26 @@ export function AdminStaffManagement() {
       email: string;
       role: 'admin' | 'production' | 'support';
     }) => api.createAdminStaff(input),
-    onSuccess: async () => {
+    onSuccess: () => {
+      setError(null);
       setSuccess(
-        'Invite created. They must set their own password, verify their email, and enroll their own authenticator on first sign-in.',
+        'Invite created and the setup emails were accepted by the mail server. If they do not arrive, check spam or resend the invite below.',
       );
-      await invalidate();
+      void queryClient.invalidateQueries({ queryKey: ['admin-staff'] });
+    },
+    onError: (reason) => {
+      setSuccess('');
+      setError(reason);
+    },
+  });
+  const resendInvitation = useMutation({
+    mutationFn: (id: string) => api.resendAdminStaffInvitation(id),
+    onSuccess: () => {
+      setError(null);
+      setSuccess(
+        'The invitation setup emails were accepted by the mail server. Check spam if they do not arrive.',
+      );
+      void queryClient.invalidateQueries({ queryKey: ['admin-staff'] });
     },
     onError: (reason) => {
       setSuccess('');
@@ -877,22 +892,34 @@ export function AdminStaffManagement() {
                   verified: item.emailVerified ? 'Yes' : 'No',
                   created: formatDate(item.createdAt),
                   actions: canDeleteInvitation ? (
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      aria-label={`Delete invite for ${item.name}`}
-                      disabled={deleteInvitation.isPending}
-                      onClick={() =>
-                        setDeleteTarget({
-                          id: item.id,
-                          name: item.name,
-                          email: item.email,
-                        })
-                      }
-                    >
-                      <Trash2 size={16} aria-hidden="true" />
-                      Delete invite
-                    </Button>
+                    <div className="admin-operation-actions">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label={`Resend invite for ${item.name}`}
+                        disabled={resendInvitation.isPending}
+                        onClick={() => resendInvitation.mutate(item.id)}
+                      >
+                        <Mail size={16} aria-hidden="true" />
+                        Resend invite
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        aria-label={`Delete invite for ${item.name}`}
+                        disabled={deleteInvitation.isPending}
+                        onClick={() =>
+                          setDeleteTarget({
+                            id: item.id,
+                            name: item.name,
+                            email: item.email,
+                          })
+                        }
+                      >
+                        <Trash2 size={16} aria-hidden="true" />
+                        Delete invite
+                      </Button>
+                    </div>
                   ) : (
                     '—'
                   ),

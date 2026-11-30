@@ -90,6 +90,35 @@ export async function createStaff(
   return safeStaff(user);
 }
 
+export async function resendStaffInvitation(
+  id: string,
+  actor: IUser,
+): Promise<void> {
+  const target = await User.findOne({
+    _id: id,
+    role: { $ne: 'customer' },
+    emailVerified: false,
+  });
+
+  if (!target) {
+    throw new AppError(
+      'Pending staff invitation not found',
+      404,
+      'STAFF_INVITATION_NOT_FOUND',
+    );
+  }
+
+  await requestPasswordReset(target.email);
+  await issueEmailVerification(target);
+  await logAuditEvent({
+    actor,
+    action: 'staff.invitation_resent',
+    targetType: 'User',
+    targetId: target._id.toString(),
+    metadata: { role: target.role },
+  });
+}
+
 export async function updateStaff(
   id: string,
   input: {

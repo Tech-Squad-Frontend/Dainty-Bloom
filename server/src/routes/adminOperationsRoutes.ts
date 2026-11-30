@@ -11,6 +11,7 @@ import {
   newsletterUnsubscribe,
   staffCreate,
   staffDelete,
+  staffInvitationResend,
   staffList,
   staffUpdate,
   subscribers,
@@ -74,6 +75,12 @@ adminStaffRoutes.post(
   requireRecentMfa(),
   validate(createStaffSchema),
   staffCreate,
+);
+adminStaffRoutes.post(
+  '/:id/resend-invitation',
+  requireRecentMfa(),
+  validate(staffIdSchema),
+  staffInvitationResend,
 );
 adminStaffRoutes.patch(
   '/:id',

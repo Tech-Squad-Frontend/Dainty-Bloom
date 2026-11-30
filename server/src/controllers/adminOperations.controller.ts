@@ -15,6 +15,7 @@ import {
   deleteStaffInvitation,
   listAuditEvents,
   listStaff,
+  resendStaffInvitation,
   updateStaff,
 } from '../services/staff.service';
 import { AppError } from '../utils/AppError';
@@ -34,6 +35,13 @@ export const staffCreate: RequestHandler = asyncHandler(async (req, res) => {
       data: { staff: await createStaff(req.body, getActor(req)) },
     });
 });
+
+export const staffInvitationResend: RequestHandler = asyncHandler(
+  async (req, res) => {
+    await resendStaffInvitation(req.params.id, getActor(req));
+    res.json({ success: true, data: { resent: true } });
+  },
+);
 
 export const staffUpdate: RequestHandler = asyncHandler(async (req, res) => {
   res.json({

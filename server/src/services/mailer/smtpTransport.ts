@@ -78,6 +78,9 @@ function getSmtpTransport(): Transporter {
     host,
     port,
     secure,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 30_000,
     ...(isGmail && port === 587 ? { requireTLS: true } : {}),
     ...(username && password
       ? { auth: { user: username, pass: password } }

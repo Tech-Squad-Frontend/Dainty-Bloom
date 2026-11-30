@@ -1338,6 +1338,11 @@ export const api = {
     }).then((data) =>
       unwrapObject<AdminStaffList['items'][number]>(data, 'staff'),
     ),
+  resendAdminStaffInvitation: (id: string) =>
+    apiRequest<{ resent: boolean }>(
+      `/admin/staff/${encodeURIComponent(id)}/resend-invitation`,
+      { method: 'POST' },
+    ),
   updateAdminStaff: (
     id: string,
     input: {

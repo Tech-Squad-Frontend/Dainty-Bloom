@@ -936,6 +936,50 @@ describe('admin operational workflows', () => {
     ).toBe(2);
   });
 
+  it('resends password setup and verification emails for pending staff', async () => {
+    const { cookie, userId: actorId } = await signInWithIdentity('admin');
+    env.NODE_ENV = 'development';
+    const invited = await User.create({
+      name: 'Pending Staff',
+      email: 'resend-staff@example.test',
+      passwordHash: await bcrypt.hash(PASSWORD, env.BCRYPT_COST),
+      role: 'production',
+      emailVerified: false,
+      staffInvitationPending: true,
+    });
+
+    const response = await request(app)
+      .post(`/api/admin/staff/${invited.id}/resend-invitation`)
+      .set('Cookie', cookie)
+      .set(CSRF_HEADER);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      success: true,
+      data: { resent: true },
+    });
+    expect(sendMailMock).toHaveBeenCalledTimes(2);
+    expect(sendMailMock.mock.calls[0]?.[0]).toMatchObject({
+      to: invited.email,
+      subject: 'Reset your Dainty Bloom password',
+    });
+    expect(sendMailMock.mock.calls[1]?.[0]).toMatchObject({
+      to: invited.email,
+      subject: 'Verify your Dainty Bloom email',
+    });
+    expect(
+      await AuditEvent.findOne({
+        action: 'staff.invitation_resent',
+        targetId: invited.id,
+        actor: actorId,
+      }),
+    ).not.toBeNull();
+    const updatedInvitation = await User.findById(invited.id).select(
+      '+staffInvitationPending',
+    );
+    expect(updatedInvitation?.staffInvitationPending).toBe(true);
+  });
+
   it('returns stable staff IDs for DataTable rows', async () => {
     const { cookie, userId } = await signInWithIdentity('admin');
     const response = await request(app)
