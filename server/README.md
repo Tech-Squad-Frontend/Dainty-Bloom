@@ -24,7 +24,7 @@ npm run categories:sync
 npm run dev
 ```
 
-The API listens on `PORT` (default `3000`). `MONGODB_URI` must point to a running MongoDB instance.
+The API listens on `PORT` (default `5000`). `MONGODB_URI` must point to a running MongoDB instance.
 
 ## Staff invitations
 
@@ -56,11 +56,11 @@ no safe default; optional settings are shown with their defaults.
 | Variable                                                                                   | Purpose                                                                                    |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | `NODE_ENV`                                                                                 | `development`, `test`, or `production`; default `development`                              |
-| `PORT`                                                                                     | HTTP port; default `3000`                                                                  |
+| `PORT`                                                                                     | HTTP port; default `5000`, matching the web app's local API URL                            |
 | `MONGODB_URI`                                                                              | Required MongoDB connection string                                                         |
-| `CLIENT_URL`                                                                               | Required credentialed CORS origin; production uses `https://www.daintybloome.com`          |
+| `CLIENT_URL`                                                                               | Frontend origin (local `http://localhost:3000`; production `https://www.daintybloome.com`) |
 | `CLIENT_ALLOWED_ORIGINS`                                                                   | Optional comma-separated exact extra frontend origins for CORS and CSRF                    |
-| `API_PUBLIC_URL`                                                                           | Required public API base URL for unsubscribe links                                         |
+| `API_PUBLIC_URL`                                                                           | Public API base URL for links; local example `http://localhost:5000`                      |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                                                  | Required independent secrets, at least 32 characters                                       |
 | `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`                                                    | Access/refresh token lifetime; defaults `15m` / `7d`                                       |
 | `COOKIE_SECRET`                                                                            | Required signed-cookie secret, at least 32 characters                                      |
@@ -436,9 +436,12 @@ If a production deployment still has a loopback `CLIENT_URL`, the API falls
 back to the canonical storefront origin so sign-in and newly generated
 verification links do not point at localhost. Set `CLIENT_URL` explicitly to
 the public storefront origin in the API host regardless.
-Production password-reset email uses the
-configured SMTP mailer; development and test environments use `ConsoleMailer`,
-which does not log reset links or tokens.
+For local development, the Next.js app uses `http://localhost:3000`; set the
+API's `CLIENT_URL` to that exact origin. The API also accepts local loopback
+aliases on port `3000` outside production.
+Production uses the configured SMTP mailer. Development uses SMTP when
+`SMTP_HOST` is configured and otherwise uses `ConsoleMailer`; tests use
+`ConsoleMailer`, which does not log reset links or tokens.
 
 Register or log in to receive the cookies, call `/api/auth/me` to read the
 current safe profile, and use `/api/auth/refresh` to rotate the session. Logout,

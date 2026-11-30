@@ -66,12 +66,15 @@ describe('Web application security headers and request guards', () => {
       .set(CSRF_HEADER)
       .set('X-CSRF-Token', token)
       .set('Cookie', csrfCookie?.split(';')[0] ?? '')
-      .set('Origin', 'http://localhost:3001')
+      .set('Origin', 'http://localhost:3000')
       .send({
         email: 'customer@example.com',
         password: 'not-a-real-password',
         portal: 'customer',
       });
+    expect(accepted.headers['access-control-allow-origin']).toBe(
+      'http://localhost:3000',
+    );
     expect(accepted.status).not.toBe(403);
     expect(accepted.body.error?.code).not.toBe('CSRF_TOKEN_INVALID');
 

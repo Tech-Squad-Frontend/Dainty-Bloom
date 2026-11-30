@@ -62,8 +62,8 @@ The frontend has no secret variables. It reads the Stripe publishable key from
 `GET /api/settings/public`; secret Stripe credentials stay in the Express API.
 Do not put `.env` or `.env.local` in source control.
 
-The Express API defaults to port `3000` unless `PORT` is set. Set its port to
-`5000` (as above), or change the local `API_URL` to the API's configured port.
+The Express API defaults to port `5000`, matching the local `API_URL` above and
+avoiding a port collision with Next.js on `3000`.
 
 ## Structure
 

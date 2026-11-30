@@ -15,7 +15,7 @@ export const envSchema = z
     NODE_ENV: z
       .enum(['development', 'test', 'production'])
       .default('development'),
-    PORT: z.coerce.number().int().positive().default(3000),
+    PORT: z.coerce.number().int().positive().default(5000),
     MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
     CLIENT_URL: z.string().url('CLIENT_URL must be a valid URL'),
     CLIENT_ALLOWED_ORIGINS: z

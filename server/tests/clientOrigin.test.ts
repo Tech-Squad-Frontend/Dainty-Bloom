@@ -25,6 +25,18 @@ describe('client origin normalization', () => {
     );
   });
 
+  it('allows the standard local frontend origin when CLIENT_URL is stale', () => {
+    const allowedOrigins = getAllowedClientOrigins(
+      'http://localhost:3001',
+      [],
+      false,
+    );
+
+    expect(allowedOrigins).toContain('http://localhost:3000');
+    expect(allowedOrigins).toContain('http://127.0.0.1:3000');
+    expect(allowedOrigins).toContain('http://[::1]:3000');
+  });
+
   it('keeps additional deployed frontend origins explicit and deduplicated', () => {
     expect(
       getAllowedClientOrigins('https://daintybloome.com', [], true),

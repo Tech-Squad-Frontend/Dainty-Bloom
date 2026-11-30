@@ -1,8 +1,8 @@
 process.env.NODE_ENV = 'test';
 process.env.DOTENV_CONFIG_PATH = '';
-process.env.PORT = '3000';
+process.env.PORT = '5000';
 process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/dainty-bloom-test';
-process.env.CLIENT_URL = 'http://localhost:3001';
+process.env.CLIENT_URL = 'http://localhost:3000';
 process.env.JWT_ACCESS_SECRET =
   'test-access-secret-with-at-least-32-characters';
 process.env.JWT_REFRESH_SECRET =
@@ -28,7 +28,7 @@ process.env.UNATTACHED_ARTWORK_RETENTION_DAYS = '1';
 process.env.AUDIT_LOG_RETENTION_DAYS = '365';
 process.env.UPLOAD_MAX_BYTES = '10485760';
 process.env.STORAGE_DRIVER = 'local';
-process.env.API_PUBLIC_URL = 'http://localhost:3000';
+process.env.API_PUBLIC_URL = 'http://localhost:5000';
 process.env.UPLOAD_SIGNING_SECRET =
   'test-upload-signing-secret-with-at-least-32-characters';
 process.env.CLAMAV_HOST = '127.0.0.1';
