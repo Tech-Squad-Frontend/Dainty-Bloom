@@ -16,7 +16,6 @@ import {
   Pause,
   Pencil,
   Plus,
-  Search,
   SlidersHorizontal,
   Trash2,
   X,
@@ -29,6 +28,7 @@ import {
 } from '@/components/admin';
 import { AdminIconButton } from '@/components/admin/AdminIconButton';
 import { MoneyInput } from '@/components/admin/ManagementFields';
+import { AdminSearchField } from '@/components/admin/AdminSearchField';
 import {
   Button,
   ErrorState,
@@ -197,13 +197,11 @@ function ProductsManagementContent() {
   const products = useQuery({
     queryKey: ['admin-products', Object.fromEntries(params.entries())],
     queryFn: () => api.adminProducts(filters),
-    retry: false,
     enabled: canRead,
   });
   const categories = useQuery({
     queryKey: ['admin-categories'],
     queryFn: api.adminCategories,
-    retry: false,
   });
   const categoryOptions = useMemo(
     () => flattenCategories(categories.data ?? []),
@@ -440,24 +438,20 @@ function ProductsManagementContent() {
             <X size={18} />
           </Button>
         </div>
-        <div className="admin-product-filter-search">
-          <label className="visually-hidden" htmlFor="product-search">
-            Search by product name or SKU
-          </label>
-          <Search size={18} aria-hidden="true" />
-          <input
-            id="product-search"
-            type="search"
-            value={queryText}
-            placeholder="Search by name or SKU"
-            onChange={(event) =>
-              setSearchDraft({
-                source: searchParamText,
-                text: event.target.value,
-              })
-            }
-          />
-        </div>
+        <AdminSearchField
+          id="product-search"
+          className="admin-product-filter-search"
+          label="Products"
+          placeholder="Search by name or SKU"
+          value={queryText}
+          appliedValue={searchParamText}
+          onChange={(text) => setSearchDraft({ source: searchParamText, text })}
+          onSearch={() => updateParams({ q: queryText.trim(), page: '1' })}
+          onClear={() => {
+            setSearchDraft({ source: searchParamText, text: '' });
+            updateParams({ q: undefined, page: '1' });
+          }}
+        />
         <Select
           label="Category"
           value={filters.category ?? ''}

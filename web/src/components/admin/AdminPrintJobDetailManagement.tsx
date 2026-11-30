@@ -51,7 +51,8 @@ function getAddressLines(address: Record<string, string>): string[] {
 
 function getOptions(item: AdminOrderDetail['items'][number]): string[] {
   return item.selectedOptions.map(
-    (option) => `${option.key}: ${option.valueLabel ?? option.value}`,
+    (option) =>
+      `${option.label ?? option.key}: ${option.valueLabel ?? option.value}`,
   );
 }
 
@@ -62,15 +63,15 @@ export function AdminPrintJobDetailManagement({
   orderId: string;
   itemId: string;
 }) {
-  const [selectedStatus, setSelectedStatus] =
-    useState<(typeof PRINT_STATUSES)[number] | ''>('');
+  const [selectedStatus, setSelectedStatus] = useState<
+    (typeof PRINT_STATUSES)[number] | ''
+  >('');
   const [confirmReady, setConfirmReady] = useState(false);
   const { can } = usePermissions();
   const queryClient = useQueryClient();
   const detail = useQuery({
     queryKey: ['admin-order', orderId],
     queryFn: () => api.adminOrder(orderId),
-    retry: false,
   });
   const updateStatus = useMutation({
     mutationFn: (status: (typeof PRINT_STATUSES)[number]) =>
@@ -103,7 +104,9 @@ export function AdminPrintJobDetailManagement({
       <PageHeader
         title={item?.title ?? 'Print job details'}
         description={
-          order ? `${order.orderNumber} · Received ${formatDate(order.createdAt)}` : undefined
+          order
+            ? `${order.orderNumber} · Received ${formatDate(order.createdAt)}`
+            : undefined
         }
         actions={
           <Link
@@ -143,19 +146,31 @@ export function AdminPrintJobDetailManagement({
                 <dt>Order reference</dt>
                 <dd>{order.orderNumber}</dd>
                 <dt>Order status</dt>
-                <dd><AdminStatusBadge status={order.status} /></dd>
+                <dd>
+                  <AdminStatusBadge status={order.status} />
+                </dd>
                 <dt>Received</dt>
                 <dd>{formatDate(order.createdAt)}</dd>
                 <dt>Quantity</dt>
                 <dd>{item.quantity}</dd>
                 <dt>Production status</dt>
-                <dd><AdminStatusBadge status={item.itemPrintStatus} /></dd>
+                <dd>
+                  <AdminStatusBadge status={item.itemPrintStatus} />
+                </dd>
               </dl>
             </section>
             <section className="admin-panel admin-print-detail-card">
               <h2>Customer</h2>
-              <p><strong>{order.contact.name || 'Customer details unavailable'}</strong></p>
-              <p><a href={`mailto:${order.contact.email}`}>{order.contact.email}</a></p>
+              <p>
+                <strong>
+                  {order.contact.name || 'Customer details unavailable'}
+                </strong>
+              </p>
+              <p>
+                <a href={`mailto:${order.contact.email}`}>
+                  {order.contact.email}
+                </a>
+              </p>
               {order.contact.phone ? <p>{order.contact.phone}</p> : null}
               <div>
                 <h3>Delivery address</h3>
@@ -168,11 +183,15 @@ export function AdminPrintJobDetailManagement({
             </section>
             <section className="admin-panel admin-print-detail-card">
               <h2>Product and artwork</h2>
-              <p><strong>{item.title}</strong></p>
+              <p>
+                <strong>{item.title}</strong>
+              </p>
               <p>SKU {item.sku}</p>
               {getOptions(item).length ? (
                 <ul>
-                  {getOptions(item).map((option) => <li key={option}>{option}</li>)}
+                  {getOptions(item).map((option) => (
+                    <li key={option}>{option}</li>
+                  ))}
                 </ul>
               ) : null}
               {item.printTechniques.length ? (
@@ -188,7 +207,9 @@ export function AdminPrintJobDetailManagement({
                     Review status:{' '}
                     <AdminStatusBadge status={item.artwork.reviewStatus} />
                   </p>
-                  {item.artwork.reviewNote ? <p>{item.artwork.reviewNote}</p> : null}
+                  {item.artwork.reviewNote ? (
+                    <p>{item.artwork.reviewNote}</p>
+                  ) : null}
                 </div>
               ) : (
                 <p>No customer artwork is attached to this item.</p>
@@ -203,7 +224,8 @@ export function AdminPrintJobDetailManagement({
                   {order.statusHistory.map((entry, index) => (
                     <li key={`${entry.at}-${index}`}>
                       <strong>
-                        {entry.from.replaceAll('_', ' ')} → {entry.to.replaceAll('_', ' ')}
+                        {entry.from.replaceAll('_', ' ')} →{' '}
+                        {entry.to.replaceAll('_', ' ')}
                       </strong>
                       <span className="admin-operation-subtext">
                         {formatDate(entry.at)}
@@ -213,7 +235,9 @@ export function AdminPrintJobDetailManagement({
                     </li>
                   ))}
                 </ol>
-              ) : <p>No order status history is available.</p>}
+              ) : (
+                <p>No order status history is available.</p>
+              )}
             </section>
             <section className="admin-panel admin-print-detail-card">
               <h2>Order notes</h2>
@@ -243,7 +267,10 @@ export function AdminPrintJobDetailManagement({
                 production or ready for fulfilment.
               </p>
               {order.status === 'in_printing' || order.status === 'ready' ? (
-                <form className="admin-print-status-form" onSubmit={submitStatus}>
+                <form
+                  className="admin-print-status-form"
+                  onSubmit={submitStatus}
+                >
                   <label>
                     Production status
                     <select
@@ -252,9 +279,11 @@ export function AdminPrintJobDetailManagement({
                       onChange={(event) =>
                         setSelectedStatus(
                           PRINT_STATUSES.includes(
-                            event.currentTarget.value as (typeof PRINT_STATUSES)[number],
+                            event.currentTarget
+                              .value as (typeof PRINT_STATUSES)[number],
                           )
-                            ? (event.currentTarget.value as (typeof PRINT_STATUSES)[number])
+                            ? (event.currentTarget
+                                .value as (typeof PRINT_STATUSES)[number])
                             : '',
                         )
                       }
@@ -293,7 +322,8 @@ export function AdminPrintJobDetailManagement({
             open={confirmReady}
             onClose={() => setConfirmReady(false)}
             onConfirm={() => {
-              if (selectedStatus === 'ready') updateStatus.mutate(selectedStatus);
+              if (selectedStatus === 'ready')
+                updateStatus.mutate(selectedStatus);
             }}
             title="Mark this print job ready?"
           >

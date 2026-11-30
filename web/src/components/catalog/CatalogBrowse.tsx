@@ -161,8 +161,6 @@ export function CatalogBrowse({
         ? (initialData ?? undefined)
         : undefined,
     staleTime: 60_000,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
   });
   const data = catalog.data;
   const showLightingToggle =

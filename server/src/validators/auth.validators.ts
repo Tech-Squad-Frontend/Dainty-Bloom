@@ -108,6 +108,8 @@ export const mfaDisableSchema = requestSchema(
   z.object({ code: z.string().trim().min(6).max(20) }),
 );
 
+export const mfaRecoveryAcknowledgementSchema = requestSchema(emptyObject);
+
 export const emailVerificationSchema = requestSchema(
   z.object({ token: z.string().regex(/^[a-f0-9]{64}$/i) }),
 );

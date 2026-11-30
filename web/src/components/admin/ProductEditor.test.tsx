@@ -202,13 +202,16 @@ class TestImage {
   }
 }
 
-function renderEditor(productId?: string) {
+function renderEditor(
+  productId?: string,
+  productOverrides: Partial<AdminProduct> = {},
+) {
   window.history.replaceState(
     {},
     '',
     productId ? `/admin/products/${productId}` : '/admin/products/new',
   );
-  currentProduct = productId ? makeProduct(productId) : null;
+  currentProduct = productId ? makeProduct(productId, productOverrides) : null;
   return render(
     <ToastProvider>
       <ProductEditor productId={productId} />
@@ -258,6 +261,10 @@ function submitForm(container: HTMLElement): void {
 
 function openImagesSection(): void {
   fireEvent.click(screen.getByRole('button', { name: 'Images' }));
+}
+
+function openOptionsSection(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Options & Variants' }));
 }
 
 async function createDraftWithTwoFailedUploads(container: HTMLElement) {
@@ -315,6 +322,80 @@ afterEach(() => {
 });
 
 describe('ProductEditor navigation', () => {
+  it('renders duplicate option group keys without duplicate React keys', () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const view = renderEditor(EXISTING_PRODUCT_ID, {
+      optionGroups: [
+        { key: 'colour', label: 'Red', required: false, values: [] },
+        { key: 'colour', label: 'Blue', required: false, values: [] },
+      ],
+    });
+
+    expect(
+      view.container.querySelector('.admin-customer-preview'),
+    ).toBeTruthy();
+    expect(consoleError.mock.calls.flat().join(' ')).not.toContain(
+      'Encountered two children with the same key',
+    );
+    consoleError.mockRestore();
+  });
+
+  it('adds a color by pressing Enter and saves its storefront swatch', async () => {
+    const view = renderEditor(EXISTING_PRODUCT_ID, {
+      optionGroups: [
+        { key: 'colour', label: 'Colour', required: true, values: [] },
+      ],
+    });
+    await screen.findByDisplayValue('Fixture product');
+    openOptionsSection();
+
+    const input = screen.getByRole('textbox', { name: 'Add Colour value' });
+    fireEvent.change(input, { target: { value: 'Green' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', charCode: 13 });
+
+    await waitFor(() =>
+      expect(
+        view.container.querySelector('.admin-option-value-item')?.textContent,
+      ).toContain('Green'),
+    );
+    mocks.updateAdminProduct.mockImplementation(
+      (id: string, payload: { optionGroups: AdminProduct['optionGroups'] }) =>
+        Promise.resolve(
+          makeProduct(id, { optionGroups: payload.optionGroups }),
+        ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(mocks.updateAdminProduct).toHaveBeenCalledWith(
+        EXISTING_PRODUCT_ID,
+        expect.objectContaining({
+          optionGroups: [
+            {
+              key: 'colour',
+              label: 'Colour',
+              required: true,
+              values: [
+                {
+                  label: 'Green',
+                  value: 'green',
+                  priceModifierMinor: 0,
+                  isAvailable: true,
+                  hex: '#008000',
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    expect(
+      view.container.querySelector('.admin-option-value__swatch'),
+    ).toBeTruthy();
+  });
+
   it('navigates after saving a new product without pending images', async () => {
     const view = renderEditor();
     fillProductForm(view.container);
@@ -352,19 +433,27 @@ describe('ProductEditor navigation', () => {
     await waitFor(() => expect(mocks.routerReplace).toHaveBeenCalledTimes(1));
   });
 
-  it('keeps the editor open after saving an existing product without images', async () => {
+  it('returns to the product list after saving an existing product without images', async () => {
     const view = renderEditor(EXISTING_PRODUCT_ID);
     await screen.findByDisplayValue('Fixture product');
-    changeField(view.container, 'title', 'Updated existing product');
-    submitForm(view.container);
+    mocks.updateAdminProduct.mockResolvedValue(
+      makeProduct(EXISTING_PRODUCT_ID, { title: 'Updated existing product' }),
+    );
+    changeField(view.container, 'title', '  Updated existing product  ');
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() =>
       expect(mocks.updateAdminProduct).toHaveBeenCalledTimes(1),
     );
-    expect(mocks.routerReplace).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mocks.routerReplace).toHaveBeenCalledWith('/admin/products'),
+    );
+    expect(mocks.queryClient.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['admin-products'],
+    });
   });
 
-  it('keeps the editor open after saving an existing product with an image', async () => {
+  it('returns to the product list after saving an existing product with an image', async () => {
     const view = renderEditor(EXISTING_PRODUCT_ID);
     await screen.findByDisplayValue('Fixture product');
     addImage(view.container);
@@ -375,7 +464,9 @@ describe('ProductEditor navigation', () => {
     await waitFor(() =>
       expect(mocks.updateAdminProduct).toHaveBeenCalledTimes(1),
     );
-    expect(mocks.routerReplace).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mocks.routerReplace).toHaveBeenCalledWith('/admin/products'),
+    );
   });
 
   it('keeps a new product in the editor when an upload fails', async () => {

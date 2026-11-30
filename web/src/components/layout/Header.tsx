@@ -64,7 +64,6 @@ export function Header({ settings }: HeaderProps) {
     enabled: user?.role === 'customer',
     refetchInterval: 15_000,
     refetchOnWindowFocus: true,
-    retry: false,
   });
   const readyOfferCount = (customRequests.data ?? []).filter(
     (request) => request.customRequestStatus === 'offer_created',
@@ -80,6 +79,7 @@ export function Header({ settings }: HeaderProps) {
     account: false,
     cart: false,
   });
+  const [mobileAccountOpen, setMobileAccountOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
@@ -105,15 +105,6 @@ export function Header({ settings }: HeaderProps) {
   const announcement = settings?.announcementBar;
   const showAnnouncement = Boolean(announcement?.enabled && announcement.text);
   const announcementVisible = showAnnouncement && !announcementDismissed;
-  const drawerAddress = settings?.studioAddress
-    ? [
-        settings.studioAddress.label,
-        settings.studioAddress.city,
-        settings.studioAddress.country,
-      ]
-        .filter(Boolean)
-        .join(', ')
-    : '';
   const updatePanel = useCallback(
     (panel: 'menu' | 'account' | 'cart', open: boolean) => {
       setOpenPanel((current) => {
@@ -139,10 +130,10 @@ export function Header({ settings }: HeaderProps) {
     setSearchOpen(false);
     window.requestAnimationFrame(() => searchButtonRef.current?.focus());
   }, []);
-  const closeMenu = useCallback(
-    () => updatePanel('menu', false),
-    [updatePanel],
-  );
+  const closeMenu = useCallback(() => {
+    setMobileAccountOpen(false);
+    updatePanel('menu', false);
+  }, [updatePanel]);
 
   useEffect(() => {
     if (!categoriesOpen) return;
@@ -268,6 +259,7 @@ export function Header({ settings }: HeaderProps) {
     } catch {
       toast('Your session could not be confirmed as signed out.', 'error');
     }
+    setMobileAccountOpen(false);
     updatePanel('account', false);
     router.push('/');
   };
@@ -297,7 +289,10 @@ export function Header({ settings }: HeaderProps) {
             aria-label="Open menu"
             title="Open menu"
             aria-expanded={menuOpen}
-            onClick={() => updatePanel('menu', true)}
+            onClick={() => {
+              setMobileAccountOpen(false);
+              updatePanel('menu', true);
+            }}
           >
             <Menu aria-hidden="true" />
           </button>
@@ -442,7 +437,10 @@ export function Header({ settings }: HeaderProps) {
                     <Link href="/account/custom-requests">
                       <Package size={17} /> My custom requests
                       {readyOfferCount ? (
-                        <span className="count-badge" aria-label={`${readyOfferCount} offer${readyOfferCount === 1 ? '' : 's'} ready`}>
+                        <span
+                          className="count-badge"
+                          aria-label={`${readyOfferCount} offer${readyOfferCount === 1 ? '' : 's'} ready`}
+                        >
                           {readyOfferCount}
                         </span>
                       ) : null}
@@ -555,25 +553,26 @@ export function Header({ settings }: HeaderProps) {
       </header>
       <Modal open={menuOpen} onClose={closeMenu} title="Browse Dainty Bloom">
         <div className="mobile-drawer-content">
-          <nav aria-label="Mobile navigation">
+          <nav className="mobile-drawer-nav" aria-label="Mobile navigation">
             <Link href="/" onClick={closeMenu}>
               Home
             </Link>
             <Link href="/shop" onClick={closeMenu}>
               Shop
             </Link>
-            <div
-              className="mobile-nav-categories"
-              role="group"
-              aria-label="Categories"
-            >
-              <p className="mobile-nav-categories__title">Categories</p>
-              {categoryLinks.map(({ href, label }) => (
-                <Link key={href} href={href} onClick={closeMenu}>
-                  {label}
-                </Link>
-              ))}
-            </div>
+            <details className="mobile-nav-categories">
+              <summary>
+                <span>Categories</span>
+                <ChevronDown size={18} aria-hidden="true" />
+              </summary>
+              <div className="mobile-nav-categories__links">
+                {categoryLinks.map(({ href, label }) => (
+                  <Link key={href} href={href} onClick={closeMenu}>
+                    {label}
+                  </Link>
+                ))}
+              </div>
+            </details>
             <Link href="/shop" onClick={closeMenu}>
               3D Prints
             </Link>
@@ -585,60 +584,86 @@ export function Header({ settings }: HeaderProps) {
             </Link>
           </nav>
           {user ? (
-            <div className="mobile-account-links">
-              {user.role === 'customer' ? (
-                <Link href="/account/profile" onClick={closeMenu}>
-                  My profile
-                </Link>
-              ) : null}
-              <Link href="/account/orders" onClick={closeMenu}>
-                My orders
-              </Link>
-              {user.role === 'customer' ? (
-                <Link href="/account/custom-requests" onClick={closeMenu}>
-                  My custom requests
-                  {readyOfferCount ? (
-                    <span className="count-badge" aria-label={`${readyOfferCount} offer${readyOfferCount === 1 ? '' : 's'} ready`}>
-                      {readyOfferCount}
-                    </span>
+            <div className="mobile-drawer-account">
+              {mobileAccountOpen ? (
+                <nav
+                  id="mobile-account-menu"
+                  className="mobile-drawer-account__menu"
+                  aria-label="Your account"
+                >
+                  {user.role === 'customer' ? (
+                    <Link href="/account/profile" onClick={closeMenu}>
+                      My profile
+                    </Link>
                   ) : null}
-                </Link>
+                  {user.role === 'customer' ? (
+                    <Link href="/account/custom-requests" onClick={closeMenu}>
+                      My custom requests
+                      {readyOfferCount ? (
+                        <span
+                          className="count-badge"
+                          aria-label={`${readyOfferCount} offer${readyOfferCount === 1 ? '' : 's'} ready`}
+                        >
+                          {readyOfferCount}
+                        </span>
+                      ) : null}
+                    </Link>
+                  ) : null}
+                  <Link href="/account/orders" onClick={closeMenu}>
+                    My orders
+                  </Link>
+                  {user.role === 'customer' ? (
+                    <Link href="/cart" onClick={closeMenu}>
+                      My cart
+                    </Link>
+                  ) : null}
+                  {user.role !== 'customer' ? (
+                    <Link href="/admin" onClick={closeMenu}>
+                      Admin dashboard
+                    </Link>
+                  ) : null}
+                  <button type="button" onClick={() => void handleLogout()}>
+                    Sign out
+                  </button>
+                </nav>
               ) : null}
-              {user.role !== 'customer' ? (
-                <Link href="/admin" onClick={closeMenu}>
-                  Admin dashboard
-                </Link>
-              ) : null}
-              <button onClick={() => void handleLogout()}>Sign out</button>
+              <button
+                type="button"
+                className="mobile-drawer-account__trigger"
+                aria-expanded={mobileAccountOpen}
+                aria-controls={
+                  mobileAccountOpen ? 'mobile-account-menu' : undefined
+                }
+                onClick={() => setMobileAccountOpen((isOpen) => !isOpen)}
+              >
+                <span
+                  className="mobile-drawer-account__avatar"
+                  aria-hidden="true"
+                >
+                  {user.name.trim().charAt(0).toUpperCase()}
+                </span>
+                <span className="mobile-drawer-account__identity">
+                  <strong>{user.name}</strong>
+                  <small>{user.email}</small>
+                </span>
+                <ChevronDown
+                  className={mobileAccountOpen ? 'is-expanded' : ''}
+                  size={19}
+                  aria-hidden="true"
+                />
+              </button>
             </div>
           ) : (
-            <Link href="/login" onClick={closeMenu}>
-              Sign in
-            </Link>
-          )}
-          <div className="drawer-contact">
-            {settings?.contactEmail ? (
-              <a href={`mailto:${settings.contactEmail}`}>
-                {settings.contactEmail}
-              </a>
-            ) : null}
-            {settings?.contactPhone ? (
-              <a href={`tel:${settings.contactPhone}`}>
-                {settings.contactPhone}
-              </a>
-            ) : null}
-            {settings?.whatsappNumber ? (
-              <a
-                href={`https://wa.me/${settings.whatsappNumber.replace(/\D/g, '')}`}
+            <div className="mobile-drawer-account">
+              <Link
+                className="mobile-drawer-signin"
+                href="/login"
+                onClick={closeMenu}
               >
-                WhatsApp
-              </a>
-            ) : null}
-            {drawerAddress ? <p>{drawerAddress}</p> : null}
-            {settings?.openingHoursDisplayText ? (
-              <p>{settings.openingHoursDisplayText}</p>
-            ) : null}
-          </div>
+                Sign in
+              </Link>
+            </div>
+          )}
         </div>
       </Modal>
       <SearchOverlay open={searchOpen} onClose={closeSearch} />

@@ -162,13 +162,30 @@ export async function createContactMessage(
       submissionId: input.submissionId,
     });
     if (!existing) throw error;
+    const existingDetails = existing.requestDetails;
+    const submittedDetails = input.requestDetails;
+    const sameRequestDetails =
+      existingDetails?.description === submittedDetails?.description &&
+      existingDetails?.productName === submittedDetails?.productName &&
+      existingDetails?.productType === submittedDetails?.productType &&
+      existingDetails?.otherProductType === submittedDetails?.otherProductType &&
+      existingDetails?.phone === submittedDetails?.phone &&
+      existingDetails?.approximateSize === submittedDetails?.approximateSize &&
+      existingDetails?.preferredColour === submittedDetails?.preferredColour &&
+      existingDetails?.preferredMaterial === submittedDetails?.preferredMaterial &&
+      existingDetails?.budget === submittedDetails?.budget &&
+      existingDetails?.quantity === submittedDetails?.quantity &&
+      existingDetails?.imagePurpose === input.imagePurpose &&
+      existingDetails?.neededByDate?.getTime() ===
+        submittedDetails?.neededByDate?.getTime();
     if (
       existing.type !== type ||
       existing.name !== customerName ||
       existing.email !== customerEmail.toLowerCase() ||
       existing.orderNumber !== input.orderNumber ||
       existing.subject !== input.subject ||
-      existing.body !== input.message
+      existing.body !== input.message ||
+      !sameRequestDetails
     ) {
       throw new AppError(
         'This submission identifier was already used for a different enquiry.',
@@ -238,21 +255,30 @@ export async function createContactMessage(
       html: `<p>${escapeHtml(acknowledgement.text)}</p>`,
     });
   } else if (message.type === 'custom_3d_request') {
-    const settings = await SiteSettings.findOne({ key: 'default' })
-      .select('contactEmail')
-      .lean();
-    const adminEmail = settings?.contactEmail?.trim();
-    if (adminEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
-      const reviewUrl = new URL('/admin/messages', env.CLIENT_URL).toString();
-      await sendSafely({
-        to: adminEmail,
-        subject: `New custom product request — ${message.subject}`,
-        text: `${message.name} sent a custom product request.\n\n${message.body}\n\nReview it in the admin messages area: ${reviewUrl}`,
-        html: `<p>${escapeHtml(message.name)} sent a custom product request.</p><p>${escapeHtml(message.body).replace(/\\r?\\n/g, '<br>')}</p><p><a href="${escapeHtml(reviewUrl)}">Review the request</a></p>`,
-      });
-    }
+    void notifyCustomRequestAdmin(message).catch((error: unknown) => {
+      logger.error(
+        { err: error },
+        'Custom request notification preparation failed',
+      );
+    });
   }
   return genericMessageSuccess();
+}
+
+async function notifyCustomRequestAdmin(message: IMessage): Promise<void> {
+  const settings = await SiteSettings.findOne({ key: 'default' })
+    .select('contactEmail')
+    .lean();
+  const adminEmail = settings?.contactEmail?.trim();
+  if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) return;
+
+  const reviewUrl = new URL('/admin/messages', env.CLIENT_URL).toString();
+  await sendSafely({
+    to: adminEmail,
+    subject: `New custom product request — ${message.subject}`,
+    text: `${message.name} sent a custom product request.\n\n${message.body}\n\nReview it in the admin messages area: ${reviewUrl}`,
+    html: `<p>${escapeHtml(message.name)} sent a custom product request.</p><p>${escapeHtml(message.body).replace(/\\r?\\n/g, '<br>')}</p><p><a href="${escapeHtml(reviewUrl)}">Review the request</a></p>`,
+  });
 }
 
 async function deliverSavedContactEmail(message: IMessage): Promise<void> {

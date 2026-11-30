@@ -87,7 +87,6 @@ export function CategoriesManagement() {
   const categories = useQuery({
     queryKey: ['admin-categories'],
     queryFn: api.adminCategories,
-    retry: false,
     enabled: canWrite,
   });
   const [editorOpen, setEditorOpen] = useState(false);

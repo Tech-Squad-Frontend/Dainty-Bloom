@@ -22,12 +22,6 @@ import {
   searchSuggestionsSchema,
 } from '../validators/catalog.validators';
 
-const catalogLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 120,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-});
 const suggestionsLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 30,
@@ -37,7 +31,6 @@ const suggestionsLimiter = rateLimit({
 
 export const catalogRoutes = Router();
 
-catalogRoutes.use(catalogLimiter);
 catalogRoutes.get('/categories', listCategories);
 catalogRoutes.get(
   '/categories/:slug',

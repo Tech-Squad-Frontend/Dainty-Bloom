@@ -43,6 +43,46 @@ afterEach(() => {
 });
 
 describe('ContactForm delivery feedback', () => {
+  it('keeps token preparation invisible and allows retry from the send button', async () => {
+    messageTokenMock.mockRejectedValue(new Error('Token service unavailable'));
+
+    render(<ContactForm />);
+
+    const sendButton = (await screen.findByRole('button', {
+      name: 'Send message',
+    })) as HTMLButtonElement;
+    await waitFor(() => expect(sendButton.disabled).toBe(false));
+
+    expect(screen.queryByText(/secure form/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Prepare form' })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Sample Customer' },
+    });
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'customer@example.test' },
+    });
+    fireEvent.change(screen.getByLabelText('Subject'), {
+      target: { value: 'Question about an order' },
+    });
+    fireEvent.change(screen.getByLabelText('Message'), {
+      target: { value: 'Please check the status of my order.' },
+    });
+
+    fireEvent.click(sendButton);
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'The form is temporarily unavailable. Please try again.',
+    );
+    expect(messageTokenMock).toHaveBeenCalledTimes(2);
+    expect(submitContactMessageMock).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(
+        'Do not enter payment details, passwords, or other sensitive private information in this form.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('uses the same submission ID for a safe retry and explains the saved enquiry', async () => {
     vi.stubGlobal('crypto', {
       randomUUID: () => '37c87063-1ab2-4c85-9430-f28bd7aeb454',

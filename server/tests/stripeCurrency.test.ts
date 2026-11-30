@@ -26,6 +26,10 @@ const { stripeClient, createCoupon, createCheckoutSession } = vi.hoisted(() => {
 });
 
 vi.mock('../src/config/stripe', () => ({
+  STRIPE_CHECKOUT_REQUEST_OPTIONS: {
+    timeout: 15_000,
+    maxNetworkRetries: 0,
+  },
   getStripeClient: () => stripeClient,
   logStripeError: vi.fn(),
 }));
@@ -109,6 +113,8 @@ describe('Stripe GBP Checkout payload', () => {
       expect.objectContaining({ amount_off: 100, currency: 'gbp' }),
       expect.objectContaining({
         idempotencyKey: `order:${order._id}:attempt:1:coupon`,
+        timeout: 15_000,
+        maxNetworkRetries: 0,
       }),
     );
     expect(createCheckoutSession).toHaveBeenCalledWith(
@@ -138,6 +144,8 @@ describe('Stripe GBP Checkout payload', () => {
       }),
       expect.objectContaining({
         idempotencyKey: `order:${order._id}:attempt:1:checkout`,
+        timeout: 15_000,
+        maxNetworkRetries: 0,
       }),
     );
   });

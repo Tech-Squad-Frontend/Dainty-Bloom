@@ -50,7 +50,6 @@ export function AdminOrderDetailManagement({ orderId }: { orderId: string }) {
   const detail = useQuery({
     queryKey: ['admin-order', orderId],
     queryFn: () => api.adminOrder(orderId),
-    retry: false,
   });
   const invalidate = async () => {
     await Promise.all([
@@ -136,115 +135,121 @@ export function AdminOrderDetailManagement({ orderId }: { orderId: string }) {
               <h2 id="order-information-heading">Order information</h2>
               <p>Customer, payment, delivery, and shipment details.</p>
             </div>
-          <div className="admin-order-detail-grid">
-            <section className="admin-panel admin-order-detail-card">
-              <div className="admin-panel-heading">
-                <h2>Order summary</h2>
-                <AdminStatusBadge status={order.status} />
-              </div>
-              <dl className="admin-order-summary">
-                <div>
-                  <dt>Order number</dt>
-                  <dd>{order.orderNumber}</dd>
+            <div className="admin-order-detail-grid">
+              <section className="admin-panel admin-order-detail-card">
+                <div className="admin-panel-heading">
+                  <h2>Order summary</h2>
+                  <AdminStatusBadge status={order.status} />
                 </div>
-                <div>
-                  <dt>Order date</dt>
-                  <dd>{formatDate(order.createdAt)}</dd>
-                </div>
-                <div>
-                  <dt>Fulfilment</dt>
-                  <dd>
-                    <AdminStatusBadge status={order.fulfillmentStatus} />
-                  </dd>
-                </div>
-              </dl>
-            </section>
-            <section className="admin-panel admin-order-detail-card">
-              <h2>Customer and payment</h2>
-              <p>
-                <strong>
-                  {order.contact.name || 'Customer details unavailable'}
-                </strong>
-              </p>
-              <p>
-                <a href={`mailto:${order.contact.email}`}>
-                  {order.contact.email}
-                </a>
-              </p>
-              {order.contact.phone ? <p>{order.contact.phone}</p> : null}
-              {order.guestEmail && order.guestEmail !== order.contact.email ? (
-                <p>Guest email: {order.guestEmail}</p>
-              ) : null}
-              <p>
-                Payment <AdminStatusBadge status={order.payment.status} />
-              </p>
-              <p>Provider: {order.payment.provider}</p>
-              {order.payment.providerReference ? (
-                <p>Payment reference: {order.payment.providerReference}</p>
-              ) : null}
-              {order.payment.paidAt ? (
-                <p>Paid {formatDate(order.payment.paidAt)}</p>
-              ) : null}
-            </section>
-            <section className="admin-panel admin-order-detail-card">
-              <h2>Delivery and billing</h2>
-              <div className="admin-order-addresses">
-                <div>
-                  <h3>Shipping address</h3>
-                  <address>
-                    {addressLines(order.shippingAddress).map((line, index) => (
-                      <span key={`${index}-${line}`}>{line}</span>
-                    ))}
-                  </address>
-                </div>
-                <div>
-                  <h3>Billing address</h3>
-                  <address>
-                    {addressLines(order.billingAddress).map((line, index) => (
-                      <span key={`${index}-${line}`}>{line}</span>
-                    ))}
-                  </address>
-                </div>
-              </div>
-              {order.customerNote ? (
+                <dl className="admin-order-summary">
+                  <div>
+                    <dt>Order number</dt>
+                    <dd>{order.orderNumber}</dd>
+                  </div>
+                  <div>
+                    <dt>Order date</dt>
+                    <dd>{formatDate(order.createdAt)}</dd>
+                  </div>
+                  <div>
+                    <dt>Fulfilment</dt>
+                    <dd>
+                      <AdminStatusBadge status={order.fulfillmentStatus} />
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+              <section className="admin-panel admin-order-detail-card">
+                <h2>Customer and payment</h2>
                 <p>
-                  <strong>Customer note:</strong> {order.customerNote}
+                  <strong>
+                    {order.contact.name || 'Customer details unavailable'}
+                  </strong>
                 </p>
-              ) : null}
-            </section>
-            <section className="admin-panel admin-order-detail-card">
-              <h2>Shipment</h2>
-              {order.shipment ? (
-                <>
+                <p>
+                  <a href={`mailto:${order.contact.email}`}>
+                    {order.contact.email}
+                  </a>
+                </p>
+                {order.contact.phone ? <p>{order.contact.phone}</p> : null}
+                {order.guestEmail &&
+                order.guestEmail !== order.contact.email ? (
+                  <p>Guest email: {order.guestEmail}</p>
+                ) : null}
+                <p>
+                  Payment <AdminStatusBadge status={order.payment.status} />
+                </p>
+                <p>Provider: {order.payment.provider}</p>
+                {order.payment.providerReference ? (
+                  <p>Payment reference: {order.payment.providerReference}</p>
+                ) : null}
+                {order.payment.paidAt ? (
+                  <p>Paid {formatDate(order.payment.paidAt)}</p>
+                ) : null}
+              </section>
+              <section className="admin-panel admin-order-detail-card">
+                <h2>Delivery and billing</h2>
+                <div className="admin-order-addresses">
+                  <div>
+                    <h3>Shipping address</h3>
+                    <address>
+                      {addressLines(order.shippingAddress).map(
+                        (line, index) => (
+                          <span key={`${index}-${line}`}>{line}</span>
+                        ),
+                      )}
+                    </address>
+                  </div>
+                  <div>
+                    <h3>Billing address</h3>
+                    <address>
+                      {addressLines(order.billingAddress).map((line, index) => (
+                        <span key={`${index}-${line}`}>{line}</span>
+                      ))}
+                    </address>
+                  </div>
+                </div>
+                {order.customerNote ? (
                   <p>
-                    {order.shipment.carrier} · {order.shipment.trackingNumber}
+                    <strong>Customer note:</strong> {order.customerNote}
                   </p>
-                  {order.shipment.trackingUrl ? (
+                ) : null}
+              </section>
+              <section className="admin-panel admin-order-detail-card">
+                <h2>Shipment</h2>
+                {order.shipment ? (
+                  <>
                     <p>
-                      <a
-                        href={order.shipment.trackingUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Tracking link
-                      </a>
+                      {order.shipment.carrier} · {order.shipment.trackingNumber}
                     </p>
-                  ) : null}
-                  <p>Dispatched {formatDate(order.shipment.dispatchedAt)}</p>
-                  {order.shipment.note ? <p>{order.shipment.note}</p> : null}
-                </>
-              ) : (
-                <p>No shipment recorded.</p>
-              )}
-            </section>
-          </div>
+                    {order.shipment.trackingUrl ? (
+                      <p>
+                        <a
+                          href={order.shipment.trackingUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Tracking link
+                        </a>
+                      </p>
+                    ) : null}
+                    <p>Dispatched {formatDate(order.shipment.dispatchedAt)}</p>
+                    {order.shipment.note ? <p>{order.shipment.note}</p> : null}
+                  </>
+                ) : (
+                  <p>No shipment recorded.</p>
+                )}
+              </section>
+            </div>
           </section>
 
           <section className="admin-panel admin-order-detail-section">
             <div className="admin-order-section-heading">
               <div>
                 <h2>Items</h2>
-                <p>{order.items.length} item{order.items.length === 1 ? '' : 's'} in this order</p>
+                <p>
+                  {order.items.length} item{order.items.length === 1 ? '' : 's'}{' '}
+                  in this order
+                </p>
               </div>
             </div>
             <div className="admin-order-items">
@@ -261,7 +266,7 @@ export function AdminOrderDetailManagement({ orderId }: { orderId: string }) {
                         {item.selectedOptions
                           .map(
                             (option) =>
-                              `${option.key}: ${option.valueLabel ?? option.value}`,
+                              `${option.label ?? option.key}: ${option.valueLabel ?? option.value}`,
                           )
                           .join(' · ')}
                       </p>
@@ -340,66 +345,66 @@ export function AdminOrderDetailManagement({ orderId }: { orderId: string }) {
               <h2 id="order-activity-heading">Order activity</h2>
               <p>Status changes, staff notes, and refunds.</p>
             </div>
-          <div className="admin-order-detail-grid admin-order-detail-grid--activity">
-            <section className="admin-panel admin-order-detail-card">
-              <h2>Order history</h2>
-              {order.statusHistory.length ? (
-                <ol className="admin-operation-list">
-                  {order.statusHistory.map((event, index) => (
-                    <li key={`${event.at}-${index}`}>
-                      <strong>
-                        {event.from.replaceAll('_', ' ')} →{' '}
-                        {event.to.replaceAll('_', ' ')}
-                      </strong>
-                      <span className="admin-operation-subtext">
-                        {formatDate(event.at)}
-                        {event.actorName ? ` · ${event.actorName}` : ''}
-                      </span>
-                      {event.note ? <span>{event.note}</span> : null}
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p>No status changes recorded.</p>
-              )}
-            </section>
-            <section className="admin-panel admin-order-detail-card">
-              <h2>Internal notes</h2>
-              {order.internalNotes.length ? (
-                <ul className="admin-operation-list">
-                  {order.internalNotes.map((note, index) => (
-                    <li key={`${note.at}-${index}`}>
-                      <strong>
-                        {note.authorName ?? 'Staff'} · {formatDate(note.at)}
-                      </strong>
-                      <span>{note.note}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p>No internal notes.</p>
-              )}
-            </section>
-            <section className="admin-panel admin-order-detail-card">
-              <h2>Refund history</h2>
-              {order.refunds.length ? (
-                <ul className="admin-operation-list">
-                  {order.refunds.map((item, index) => (
-                    <li key={`${item.at}-${index}`}>
-                      <strong>
-                        {formatMoney(item.amountMinor, order.totals.currency)}
-                      </strong>
-                      <span>
-                        {item.reason} · {formatDate(item.at)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p>No refunds recorded.</p>
-              )}
-            </section>
-          </div>
+            <div className="admin-order-detail-grid admin-order-detail-grid--activity">
+              <section className="admin-panel admin-order-detail-card">
+                <h2>Order history</h2>
+                {order.statusHistory.length ? (
+                  <ol className="admin-operation-list">
+                    {order.statusHistory.map((event, index) => (
+                      <li key={`${event.at}-${index}`}>
+                        <strong>
+                          {event.from.replaceAll('_', ' ')} →{' '}
+                          {event.to.replaceAll('_', ' ')}
+                        </strong>
+                        <span className="admin-operation-subtext">
+                          {formatDate(event.at)}
+                          {event.actorName ? ` · ${event.actorName}` : ''}
+                        </span>
+                        {event.note ? <span>{event.note}</span> : null}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p>No status changes recorded.</p>
+                )}
+              </section>
+              <section className="admin-panel admin-order-detail-card">
+                <h2>Internal notes</h2>
+                {order.internalNotes.length ? (
+                  <ul className="admin-operation-list">
+                    {order.internalNotes.map((note, index) => (
+                      <li key={`${note.at}-${index}`}>
+                        <strong>
+                          {note.authorName ?? 'Staff'} · {formatDate(note.at)}
+                        </strong>
+                        <span>{note.note}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No internal notes.</p>
+                )}
+              </section>
+              <section className="admin-panel admin-order-detail-card">
+                <h2>Refund history</h2>
+                {order.refunds.length ? (
+                  <ul className="admin-operation-list">
+                    {order.refunds.map((item, index) => (
+                      <li key={`${item.at}-${index}`}>
+                        <strong>
+                          {formatMoney(item.amountMinor, order.totals.currency)}
+                        </strong>
+                        <span>
+                          {item.reason} · {formatDate(item.at)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No refunds recorded.</p>
+                )}
+              </section>
+            </div>
           </section>
 
           {can('orders:update_status') || can('orders:refund') ? (
@@ -407,7 +412,9 @@ export function AdminOrderDetailManagement({ orderId }: { orderId: string }) {
               <div className="admin-panel-heading">
                 <div>
                   <h2 id="order-actions-title">Manage order</h2>
-                  <p>Choose an action below. Destructive actions are separated.</p>
+                  <p>
+                    Choose an action below. Destructive actions are separated.
+                  </p>
                 </div>
                 {can('orders:update_status') && order.status === 'shipped' ? (
                   <Button

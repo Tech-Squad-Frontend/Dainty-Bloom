@@ -338,17 +338,16 @@ export function Dashboard() {
   const dashboard = useQuery({
     queryKey: ['admin-dashboard', range, zone],
     queryFn: () => api.adminDashboard(range, zone),
-    retry: false,
+    refetchInterval: 60_000,
   });
   const notifications = useQuery({
     queryKey: ['admin-notifications'],
     queryFn: api.adminNotifications,
     refetchInterval: 60_000,
-    retry: false,
   });
 
-  if (dashboard.isPending) return <AdminSkeleton />;
-  if (dashboard.isError || !dashboard.data) {
+  if (dashboard.isPending && !dashboard.data) return <AdminSkeleton />;
+  if (!dashboard.data) {
     return (
       <div className="admin-dashboard-error">
         <ErrorState title="Dashboard could not be loaded">
@@ -375,6 +374,20 @@ export function Dashboard() {
 
   return (
     <div className="admin-dashboard">
+      {dashboard.isError ? (
+        <div className="admin-dashboard-refresh-warning" role="status">
+          <span>
+            The latest dashboard update failed. Showing previously loaded data.
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void dashboard.refetch()}
+          >
+            Retry update
+          </Button>
+        </div>
+      ) : null}
       <div className="admin-greeting-row">
         <div>
           <h2>Welcome back, {firstName}</h2>

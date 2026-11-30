@@ -220,7 +220,7 @@ describe('category-wide lighting cards', () => {
 });
 
 describe('responsive product detail content structure', () => {
-  it('renders the description and review panel once outside mobile accordions', () => {
+  it('keeps the description visible and groups product information in one tab panel', () => {
     const detailSource = readFileSync(
       resolve(process.cwd(), 'src/components/catalog/ProductDetailClient.tsx'),
       'utf8',
@@ -233,10 +233,13 @@ describe('responsive product detail content structure', () => {
     expect(detailSource.match(/<ReviewsPanel /g)).toHaveLength(1);
     expect(detailSource).not.toContain('<Accordion title="Description">');
     expect(detailSource).not.toContain('<Accordion title="Reviews">');
-    expect(detailSource).toMatch(/<\/div>\s*<section\s+id="reviews"/);
-    expect(detailSource.indexOf('id="description"')).toBeLessThan(
-      detailSource.indexOf('className="product-information"'),
+    expect(detailSource).not.toContain(
+      '<Accordion title="Shipping information">',
     );
+    expect(detailSource.indexOf('id="description"')).toBeLessThan(
+      detailSource.indexOf('<ProductInformationTabs'),
+    );
+    expect(detailSource).toContain('<ProductInformationTabs');
     expect(styles).toContain('.product-description-section {');
     expect(styles).toContain('.product-information > .product-info-section {');
   });

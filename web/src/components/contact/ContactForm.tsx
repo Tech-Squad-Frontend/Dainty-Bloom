@@ -84,7 +84,7 @@ function safeErrorMessage(error: ApiError): string {
     return 'There have been too many attempts. Please wait a little while before trying again.';
   }
   if (error.code === 'MESSAGE_TOKEN_INVALID') {
-    return 'The form security check expired. We refreshed it; please submit your message again.';
+    return 'The form could not be submitted. Please try again.';
   }
   if (error.code === 'NETWORK_ERROR') {
     return 'We could not confirm whether your enquiry was received. You can retry the unchanged form; it will not create a duplicate enquiry.';
@@ -102,16 +102,6 @@ function safeErrorMessage(error: ApiError): string {
     return 'The message could not be submitted. Please review the form and try again.';
   }
   return 'Your message could not be submitted right now. Please review the form and try again.';
-}
-
-function safeTokenErrorMessage(error: unknown): string {
-  if (error instanceof ApiError && error.code === 'RATE_LIMITED') {
-    return 'The secure form has reached its request limit. Please wait before preparing it again.';
-  }
-  if (error instanceof ApiError && error.code === 'NETWORK_ERROR') {
-    return 'The message service could not be reached. Check your connection and prepare the form again.';
-  }
-  return 'The secure form could not be prepared. Please try again.';
 }
 
 async function getUsableToken(
@@ -135,7 +125,6 @@ async function getUsableToken(
 export function ContactForm() {
   const [messageToken, setMessageToken] = useState<MessageToken | null>(null);
   const [tokenLoading, setTokenLoading] = useState(true);
-  const [tokenError, setTokenError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [submission, setSubmission] = useState<{
@@ -155,14 +144,12 @@ export function ContactForm() {
 
   const loadToken = useCallback(async (forceRefresh = false) => {
     setTokenLoading(true);
-    setTokenError('');
     try {
       const nextToken = await api.messageToken(forceRefresh);
       setMessageToken(nextToken);
       return nextToken;
-    } catch (error) {
+    } catch {
       setMessageToken(null);
-      setTokenError(safeTokenErrorMessage(error));
       return null;
     } finally {
       setTokenLoading(false);
@@ -176,12 +163,11 @@ export function ContactForm() {
       .then((nextToken) => {
         if (!active) return;
         setMessageToken(nextToken);
-        setTokenError('');
         setTokenLoading(false);
       })
-      .catch((error: unknown) => {
+      .catch(() => {
         if (!active) return;
-        setTokenError(safeTokenErrorMessage(error));
+        setMessageToken(null);
         setTokenLoading(false);
       });
     return () => {
@@ -193,13 +179,12 @@ export function ContactForm() {
     setSubmitError('');
     setSuccessMessage('');
     if (tokenLoading) {
-      setSubmitError(
-        'The secure form is still loading. Please try again shortly.',
-      );
+      setSubmitError('The form is still loading. Please try again shortly.');
       return;
     }
     const token = await getUsableToken(messageToken, loadToken);
     if (!token) {
+      setSubmitError('The form is temporarily unavailable. Please try again.');
       return;
     }
 
@@ -282,20 +267,6 @@ export function ContactForm() {
           <p>{submitError}</p>
         </div>
       ) : null}
-      {tokenError ? (
-        <div className="commerce-alert commerce-alert--error" role="alert">
-          <p>{tokenError}</p>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => void loadToken()}
-          >
-            Prepare form
-          </Button>
-        </div>
-      ) : null}
-
       <form
         className="contact-form"
         onSubmit={(event) => void submit(event)}
@@ -353,14 +324,14 @@ export function ContactForm() {
         />
         <Button
           type="submit"
-          loading={isSubmitting}
-          disabled={tokenLoading || !messageToken}
+          loading={isSubmitting || tokenLoading}
+          disabled={tokenLoading}
         >
-          {tokenLoading ? 'Preparing secure form…' : 'Send message'}
+          Send message
         </Button>
         <p className="contact-form__privacy">
-          Please do not include payment card details or passwords in your
-          message.
+          Do not enter payment details, passwords, or other sensitive private
+          information in this form.
         </p>
       </form>
     </section>

@@ -5,6 +5,10 @@ import { AppError } from '../utils/AppError';
 import { logger } from '../utils/logger';
 
 export const STRIPE_API_VERSION = '2026-09-30.endive' as const;
+export const STRIPE_CHECKOUT_REQUEST_OPTIONS = {
+  timeout: 15_000,
+  maxNetworkRetries: 0,
+} as const;
 
 let client: Stripe | undefined;
 

@@ -10,8 +10,5 @@ export function useSettings(initialData?: SiteSettings | null) {
     queryFn: api.settings,
     ...(initialData ? { initialData } : {}),
     staleTime: 60_000,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
   });
 }

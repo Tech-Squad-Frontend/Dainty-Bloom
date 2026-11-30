@@ -33,7 +33,6 @@ export function ReviewsPanel({ slug }: { slug: string }) {
     queryKey: ['product-review-eligibility', slug],
     queryFn: () => api.reviewEligibility(slug),
     enabled: user?.role === 'customer',
-    retry: false,
   });
 
   async function submitReview(event: React.FormEvent<HTMLFormElement>) {

@@ -10,6 +10,20 @@ export function requirePermission(permission: Permission): RequestHandler {
       return;
     }
 
+    if (
+      req.user.role !== 'customer' &&
+      req.user.mfaRecoveryAcknowledgementPending
+    ) {
+      next(
+        new AppError(
+          'Recovery-code acknowledgement is required',
+          403,
+          'MFA_RECOVERY_ACK_REQUIRED',
+        ),
+      );
+      return;
+    }
+
     if (!ROLE_PERMISSIONS[req.user.role].includes(permission)) {
       next(new AppError('Insufficient permissions', 403, 'FORBIDDEN'));
       return;
@@ -18,19 +32,6 @@ export function requirePermission(permission: Permission): RequestHandler {
     if (req.user.role !== 'customer') {
       if (!req.user.mfaEnabled) {
         next(new AppError('MFA setup is required', 403, 'MFA_SETUP_REQUIRED'));
-        return;
-      }
-      if (
-        !req.user.recentMfaExpiresAt ||
-        req.user.recentMfaExpiresAt.getTime() <= Date.now()
-      ) {
-        next(
-          new AppError(
-            'MFA verification is required for this session',
-            403,
-            'MFA_VERIFICATION_REQUIRED',
-          ),
-        );
         return;
       }
     }

@@ -39,7 +39,6 @@ export function OrderDetailPage({
         ? api.customerOrder(orderNumber)
         : api.lookupOrder(orderNumber, guestEmail),
     enabled: Boolean(orderNumber && (user || guestEmail)),
-    retry: false,
   });
 
   useEffect(() => {

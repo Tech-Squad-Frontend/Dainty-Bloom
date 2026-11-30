@@ -9,6 +9,7 @@ import { Category, Product, type ICategory, type IProduct } from '../models';
 import { env } from '../config/env';
 import { AppError } from '../utils/AppError';
 import { logger } from '../utils/logger';
+import { normalizeProductOptionGroups } from '../utils/productOptions';
 import { getCachedPublicValue } from '../utils/publicCache';
 import {
   calculateUnitPrice,
@@ -513,10 +514,12 @@ export async function getPublicProduct(
       name: category.name,
       slug: category.slug,
     },
-    optionGroups: product.optionGroups.map((group) => ({
-      ...group,
-      values: group.values.filter((value) => value.isAvailable),
-    })),
+    optionGroups: normalizeProductOptionGroups(product.optionGroups).map(
+      (group) => ({
+        ...group,
+        values: group.values.filter((value) => value.isAvailable),
+      }),
+    ),
     quantityPricing: product.quantityPricing,
     printTechniques: product.printTechniques,
     specifications: product.specifications,

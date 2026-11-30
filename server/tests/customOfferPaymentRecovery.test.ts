@@ -41,6 +41,10 @@ const {
 });
 
 vi.mock('../src/config/stripe', () => ({
+  STRIPE_CHECKOUT_REQUEST_OPTIONS: {
+    timeout: 15_000,
+    maxNetworkRetries: 0,
+  },
   getStripeClient: () => stripeClient,
   logStripeError: vi.fn(),
 }));
@@ -226,6 +230,8 @@ describe('private-offer Stripe checkout recovery', () => {
     ).rejects.toThrow('simulated persistence failure');
     expect(expireCheckoutSession).toHaveBeenCalledWith(
       'cs_persistence_failure',
+      {},
+      { timeout: 15_000, maxNetworkRetries: 0 },
     );
     const recoveredOrder = await Order.findById(fixture.order._id);
     expect(recoveredOrder?.payment.stripeCheckoutRecoveryStatus).toBe('ready');

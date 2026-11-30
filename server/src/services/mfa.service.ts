@@ -183,7 +183,7 @@ async function findChallengeUser(
 export async function confirmMfaEnrollment(
   user: IUser,
   code: string,
-): Promise<{ recoveryCodes: string[] }> {
+): Promise<{ recoveryCodes: string[]; user: IUser }> {
   const stored = await User.findById(user._id).select(
     '+mfaSecretEncrypted +mfaRecoveryCodes +mfaRecoveryCodes.codeHash +mfaRecoveryCodes.usedAt +recentMfaExpiresAt',
   );
@@ -199,6 +199,7 @@ export async function confirmMfaEnrollment(
     codeHash: hashSecurityToken(normalizeRecoveryCode(code)),
   }));
   stored.mfaEnabled = true;
+  stored.mfaRecoveryAcknowledgementPending = true;
   stored.recentMfaExpiresAt = new Date(Date.now() + RECENT_MFA_MS);
   stored.mfaChallengeHash = undefined;
   stored.mfaChallengeExpiresAt = undefined;
@@ -212,7 +213,83 @@ export async function confirmMfaEnrollment(
     targetType: 'User',
     targetId: stored._id.toString(),
   });
-  return { recoveryCodes };
+  return { recoveryCodes, user: stored };
+}
+
+export async function rotateMfaRecoveryCodes(
+  userId: string,
+): Promise<{ user: IUser; recoveryCodes: string[] }> {
+  const user = await User.findById(userId).select(
+    '+mfaRecoveryCodes +recentMfaExpiresAt',
+  );
+  if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  if (user.role === 'customer') {
+    throw new AppError('MFA is not enabled for customer accounts', 403, 'FORBIDDEN');
+  }
+  if (!user.mfaEnabled) {
+    throw new AppError('MFA setup is required', 403, 'MFA_SETUP_REQUIRED');
+  }
+  if (!user.mfaRecoveryAcknowledgementPending) {
+    throw new AppError(
+      'Recovery-code acknowledgement is not pending',
+      409,
+      'MFA_RECOVERY_ACK_NOT_PENDING',
+    );
+  }
+  if (!requireRecentMfa(user)) {
+    throw new AppError('Recent MFA verification is required', 403, 'RECENT_MFA_REQUIRED');
+  }
+
+  const recoveryCodes = generateRecoveryCodes();
+  user.mfaRecoveryCodes = recoveryCodes.map((code) => ({
+    codeHash: hashSecurityToken(normalizeRecoveryCode(code)),
+  }));
+  try {
+    await user.save();
+  } catch {
+    throw new AppError(
+      'Recovery codes could not be rotated',
+      500,
+      'MFA_RECOVERY_CODES_ROTATION_FAILED',
+    );
+  }
+
+  return { user, recoveryCodes };
+}
+
+export async function acknowledgeMfaRecoveryCodes(
+  userId: string,
+): Promise<IUser> {
+  const user = await User.findById(userId).select('+recentMfaExpiresAt');
+  if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND');
+  if (user.role === 'customer') {
+    throw new AppError('MFA is not enabled for customer accounts', 403, 'FORBIDDEN');
+  }
+  if (!user.mfaEnabled) {
+    throw new AppError('MFA setup is required', 403, 'MFA_SETUP_REQUIRED');
+  }
+  if (!user.mfaRecoveryAcknowledgementPending) {
+    throw new AppError(
+      'Recovery-code acknowledgement is not pending',
+      409,
+      'MFA_RECOVERY_ACK_NOT_PENDING',
+    );
+  }
+  if (!requireRecentMfa(user)) {
+    throw new AppError('Recent MFA verification is required', 403, 'RECENT_MFA_REQUIRED');
+  }
+
+  user.mfaRecoveryAcknowledgementPending = false;
+  try {
+    await user.save();
+  } catch {
+    throw new AppError(
+      'Recovery-code acknowledgement could not be saved',
+      500,
+      'MFA_RECOVERY_ACK_FAILED',
+    );
+  }
+  return user;
 }
 
 export async function disableMfa(
@@ -235,6 +312,7 @@ export async function disableMfa(
   if (!valid) throw new AppError('Invalid MFA code', 401, 'INVALID_MFA_CODE');
 
   stored.mfaEnabled = false;
+  stored.mfaRecoveryAcknowledgementPending = false;
   stored.mfaSecretEncrypted = undefined;
   stored.mfaRecoveryCodes = [];
   stored.recentMfaExpiresAt = undefined;

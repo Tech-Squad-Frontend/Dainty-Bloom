@@ -11,7 +11,7 @@ import type {
   PublicAboutMedia,
   PublicProduct,
 } from './types';
-import { normalizeCategoryList } from './normalizers';
+import { findCategoryBySlug, normalizeCategoryList } from './normalizers';
 import { buildApiEndpoint } from '../apiUrl';
 
 export interface PublicResult<T> {
@@ -74,9 +74,25 @@ export const getPublicCategory = cache(async (slug: string) => {
   const result = await fetchPublic<{ category: Category }>(
     `/categories/${encodeURIComponent(slug)}`,
   );
+  if (result.data?.category) {
+    return {
+      data: result.data.category,
+      unavailable: false,
+      status: result.status,
+    };
+  }
+
+  const categoriesResult = await getPublicCategories();
+  const category = categoriesResult.data
+    ? findCategoryBySlug(categoriesResult.data, slug)
+    : undefined;
+  if (category) {
+    return { data: category, unavailable: false, status: 200 };
+  }
+
   return {
-    data: result.data?.category ?? null,
-    unavailable: result.unavailable || !result.data?.category,
+    data: null,
+    unavailable: true,
     status: result.status,
   };
 });
@@ -84,6 +100,7 @@ export const getPublicCategory = cache(async (slug: string) => {
 export const getPublicProduct = cache(async (slug: string) => {
   const result = await fetchPublic<{ product: PublicProduct }>(
     `/products/${encodeURIComponent(slug)}`,
+    { cache: 'no-store' },
   );
   if (result.data?.product && result.data.product.slug !== slug) {
     return { ...result, data: null, unavailable: true };

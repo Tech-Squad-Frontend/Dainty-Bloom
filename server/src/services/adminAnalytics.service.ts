@@ -18,6 +18,10 @@ const paidOrderMatch = {
   'payment.paidAt': { $type: 'date' },
 };
 
+const confirmedOrderMatch = {
+  'payment.paidAt': { $type: 'date' },
+};
+
 const netRevenue = {
   $subtract: [
     '$totalMinor',
@@ -63,6 +67,7 @@ export async function getAdminDashboard(
     printQueue,
   ] = await Promise.all([
     Order.aggregate<{ _id: OrderStatus; count: number }>([
+      { $match: confirmedOrderMatch },
       { $group: { _id: '$status', count: { $sum: 1 } } },
     ]),
     Order.aggregate<{
@@ -70,7 +75,7 @@ export async function getAdminDashboard(
       paidCount: number;
       revenueMinor: number;
     }>([
-      { $match: currentFilter },
+      { $match: { ...currentFilter, ...confirmedOrderMatch } },
       {
         $group: {
           _id: null,
@@ -125,7 +130,7 @@ export async function getAdminDashboard(
       },
     ]),
     Order.aggregate<{ _id: Date; orders: number; revenueMinor: number }>([
-      { $match: currentFilter },
+      { $match: { ...currentFilter, ...confirmedOrderMatch } },
       {
         $group: {
           _id: { $dateTrunc: { date: '$createdAt', unit: 'day', timezone } },
@@ -253,7 +258,7 @@ export async function getAdminDashboard(
         },
       },
     ]),
-    Order.find()
+    Order.find(confirmedOrderMatch)
       .select(
         'orderNumber status totalMinor currency createdAt contactSnapshot.name',
       )

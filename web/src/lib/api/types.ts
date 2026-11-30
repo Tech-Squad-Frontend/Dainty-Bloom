@@ -264,6 +264,7 @@ export interface CartView {
       label: string;
       value: string;
       valueLabel: string;
+      hex?: string;
     }>;
     quantity: number;
     unitPriceMinor: number;
@@ -585,10 +586,7 @@ export type CustomRequestStatus =
   | 'changes_requested'
   | 'completed';
 export type CustomRequestNotificationStatus =
-  | 'pending'
-  | 'sent'
-  | 'failed'
-  | 'not_verified';
+  'pending' | 'sent' | 'failed' | 'not_verified';
 export type AdminMessageEmailDeliveryStatus =
   'not_tracked' | 'not_required' | 'pending' | 'sent' | 'failed';
 
@@ -786,7 +784,12 @@ export interface AdminOrderDetail {
     productId: string;
     title: string;
     sku: string;
-    selectedOptions: Array<{ key: string; value: string; valueLabel?: string }>;
+    selectedOptions: Array<{
+      key: string;
+      value: string;
+      label?: string;
+      valueLabel?: string;
+    }>;
     quantity: number;
     unitPriceMinor: number;
     lineTotalMinor: number;
@@ -850,7 +853,12 @@ export interface AdminPrintQueueItem {
   createdAt: string;
   customerName: string;
   productTitle: string;
-  selectedOptions: Array<{ key: string; value?: string; valueLabel?: string }>;
+  selectedOptions: Array<{
+    key: string;
+    value?: string;
+    label?: string;
+    valueLabel?: string;
+  }>;
   printTechniques: string[];
   quantity: number;
   artworkId: string | null;
@@ -1052,6 +1060,7 @@ export interface AuthUser {
   email: string;
   role: 'customer' | 'admin' | 'production' | 'support';
   accountState: 'active' | 'suspended';
+  mfaRecoveryAcknowledgementPending?: boolean;
   phone?: string;
   addresses: Array<{
     _id?: string;

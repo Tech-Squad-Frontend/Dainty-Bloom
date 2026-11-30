@@ -2,7 +2,10 @@ import Stripe from 'stripe';
 import { randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 import { env } from '../../config/env';
-import { getStripeClient } from '../../config/stripe';
+import {
+  getStripeClient,
+  STRIPE_CHECKOUT_REQUEST_OPTIONS,
+} from '../../config/stripe';
 import {
   CustomOffer,
   Message,
@@ -1170,8 +1173,11 @@ async function ownedOrder(orderNumber: string, identity: CustomerIdentity) {
 
 async function retrieveOpenSessionUrl(sessionId: string): Promise<string> {
   try {
-    const session =
-      await getStripeClient().checkout.sessions.retrieve(sessionId);
+    const session = await getStripeClient().checkout.sessions.retrieve(
+      sessionId,
+      {},
+      STRIPE_CHECKOUT_REQUEST_OPTIONS,
+    );
     if (session.status === 'open' && session.url) return session.url;
   } catch (error) {
     throw stripeRequestError(error);

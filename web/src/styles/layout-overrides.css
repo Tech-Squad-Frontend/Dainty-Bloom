@@ -476,43 +476,180 @@ h3 {
   }
 
   .mobile-drawer-content {
+    height: 100%;
     min-height: 0;
     flex: 1;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 0;
+  }
+
+  .mobile-drawer-nav {
+    min-height: 0;
     align-content: start;
+    grid-auto-rows: max-content;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: 0.75rem;
   }
 
   .mobile-nav-categories {
     display: grid;
-    padding: 0.45rem 0;
+    padding: 0.35rem 0;
     border-bottom: 1px solid var(--border);
   }
 
-  .mobile-nav-categories__title {
-    margin: 0.25rem 0 0.15rem;
+  .mobile-nav-categories > summary {
+    display: flex;
+    min-height: 2.9rem;
+    align-items: center;
+    justify-content: space-between;
     padding-inline: 0.5rem;
     color: var(--deep-purple);
     font-size: var(--type-sm);
     font-weight: 650;
+    cursor: pointer;
+    list-style: none;
   }
 
-  .mobile-drawer-content .mobile-nav-categories a {
+  .mobile-nav-categories > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .mobile-nav-categories[open] > summary svg {
+    transform: rotate(180deg);
+  }
+
+  .mobile-nav-categories__links {
+    display: grid;
+  }
+
+  .mobile-drawer-content .mobile-nav-categories__links a {
     min-height: 2.65rem;
     padding-inline-start: 1rem;
     border-bottom: 0;
   }
 
-  .drawer-contact {
+  .mobile-drawer-account {
     display: grid;
-    gap: 0.5rem;
-    margin-top: auto;
-    padding-top: 1rem;
+    gap: 0.55rem;
+    padding: 0.85rem 0 0.25rem;
     border-top: 1px solid var(--border);
+  }
+
+  .mobile-drawer-account__menu {
+    display: grid;
+    padding: 0.35rem;
+    border: 1px solid var(--border);
+    border-radius: 0.9rem;
+    background: var(--surface);
+    box-shadow: 0 8px 24px rgb(48 49 59 / 8%);
+  }
+
+  .mobile-drawer-content .mobile-drawer-account__menu a,
+  .mobile-drawer-account__menu button {
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.55rem 0.7rem;
+    border: 0;
+    border-radius: 0.55rem;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--type-sm);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .mobile-drawer-content .mobile-drawer-account__menu a:hover,
+  .mobile-drawer-account__menu button:hover {
+    background: var(--lavender-tint);
+  }
+
+  .mobile-drawer-account__menu button {
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    color: var(--deep-purple);
+    font-weight: 650;
+  }
+
+  .mobile-drawer-account__trigger {
+    display: flex;
+    width: 100%;
+    min-height: 3.75rem;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 0.85rem;
+    background: var(--surface);
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .mobile-drawer-account__avatar {
+    display: grid;
+    width: 2.5rem;
+    height: 2.5rem;
+    flex: 0 0 2.5rem;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--lavender-tint);
+    color: var(--deep-purple);
+    font-weight: 750;
+  }
+
+  .mobile-drawer-account__identity {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 0.1rem;
+  }
+
+  .mobile-drawer-account__identity strong,
+  .mobile-drawer-account__identity small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-drawer-account__identity strong {
     font-size: var(--type-sm);
   }
 
-  .drawer-contact a {
+  .mobile-drawer-account__identity small {
+    color: var(--slate);
+    font-size: var(--type-xs);
+  }
+
+  .mobile-drawer-account__trigger > svg {
+    flex: 0 0 auto;
     color: var(--deep-purple);
+    transition: transform 160ms ease;
+  }
+
+  .mobile-drawer-account__trigger > svg.is-expanded {
+    transform: rotate(180deg);
+  }
+
+  .mobile-drawer-signin {
+    display: flex;
+    min-height: 3rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--deep-purple);
+    border-radius: 0.75rem;
+    background: var(--deep-purple);
+    color: #fff;
+    font-weight: 700;
     text-decoration: none;
+  }
+
+  .mobile-drawer-signin:hover {
+    filter: brightness(1.08);
   }
 }
 
@@ -626,7 +763,10 @@ h3 {
   .mobile-category summary,
   .mobile-account-links a,
   .mobile-account-links button,
-  .drawer-contact a {
+  .mobile-drawer-account__menu a,
+  .mobile-drawer-account__menu button,
+  .mobile-drawer-account__trigger,
+  .mobile-drawer-signin {
     min-height: 44px;
   }
 

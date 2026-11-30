@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { AdminStatusBadge, PageHeader } from '@/components/admin';
 import { Button, ErrorState } from '@/components/ui';
+import { AdminSearchField } from '@/components/admin/AdminSearchField';
 import { ApiError, api } from '@/lib/api/client';
 import { usePermissions } from '@/components/providers/AuthProvider';
 import type { AdminArtworkListItem } from '@/lib/api/types';
@@ -46,7 +47,6 @@ export function AdminArtworkReview() {
         ...(from ? { from: `${from}T00:00:00.000Z` } : {}),
         ...(to ? { to: `${to}T23:59:59.999Z` } : {}),
       }),
-    retry: false,
   });
   const review = useMutation({
     mutationFn: (input: {
@@ -85,7 +85,17 @@ export function AdminArtworkReview() {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    applySearch();
+  }
+
+  function applySearch() {
     setOrderNumber(orderSearch.trim());
+    setPage(1);
+  }
+
+  function clearSearch() {
+    setOrderSearch('');
+    setOrderNumber('');
     setPage(1);
   }
 
@@ -105,7 +115,10 @@ export function AdminArtworkReview() {
           </Button>
         }
       />
-      <form className="admin-filter-bar" onSubmit={submitSearch}>
+      <form
+        className="admin-filter-bar admin-filter-bar--artwork"
+        onSubmit={submitSearch}
+      >
         <label>
           Review status
           <select
@@ -122,17 +135,16 @@ export function AdminArtworkReview() {
             <option value="">All statuses</option>
           </select>
         </label>
-        <label>
-          Order number
-          <input
-            className="input"
-            value={orderSearch}
-            onChange={(event) => {
-              setOrderSearch(event.currentTarget.value);
-            }}
-            placeholder="Filter by order number"
-          />
-        </label>
+        <AdminSearchField
+          id="artwork-order-search"
+          label="Order number"
+          placeholder="Filter by order number"
+          value={orderSearch}
+          appliedValue={orderNumber}
+          onChange={setOrderSearch}
+          onSearch={applySearch}
+          onClear={clearSearch}
+        />
         <label>
           Received from
           <input
@@ -159,7 +171,6 @@ export function AdminArtworkReview() {
             }}
           />
         </label>
-        <Button type="submit">Search</Button>
       </form>
       {error ? (
         <p className="admin-operation-error" role="alert">

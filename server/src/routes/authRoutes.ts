@@ -18,11 +18,16 @@ import {
   requestEmailVerificationHandler,
   verifyEmail,
   csrfToken,
+  rotateRecoveryCodes,
+  acknowledgeRecoveryCodes,
 } from '../controllers/auth.controller';
 import { authenticate } from '../middleware/authenticate';
 import { guestSession } from '../middleware/guestSession';
 import { optionalAuth } from '../middleware/authenticate';
-import { requireRecentMfa } from '../middleware/requireRecentMfa';
+import {
+  requireRecentMfa,
+  requireRecoveryAcknowledgementComplete,
+} from '../middleware/requireRecentMfa';
 import { validate } from '../middleware/validate';
 import { AppError } from '../utils/AppError';
 import {
@@ -36,6 +41,7 @@ import {
   mfaEnrollmentStartSchema,
   mfaEnrollmentConfirmSchema,
   mfaDisableSchema,
+  mfaRecoveryAcknowledgementSchema,
   emailVerificationSchema,
   emailVerificationRequestSchema,
 } from '../validators/auth.validators';
@@ -74,7 +80,13 @@ authRoutes.post(
 authRoutes.post('/logout', authenticate, logout);
 authRoutes.post('/refresh', refresh);
 authRoutes.get('/me', authenticate, me);
-authRoutes.patch('/me', authenticate, validate(profileSchema), updateMe);
+authRoutes.patch(
+  '/me',
+  authenticate,
+  requireRecoveryAcknowledgementComplete,
+  validate(profileSchema),
+  updateMe,
+);
 authRoutes.post(
   '/change-password',
   authenticate,
@@ -124,6 +136,21 @@ authRoutes.post(
   validate(mfaDisableSchema),
   disableMfaHandler,
 );
+authRoutes.post(
+  '/mfa/recovery-codes/rotate',
+  authenticate,
+  requireRecentMfa(10, { allowRecoveryAcknowledgementPending: true }),
+  validate(mfaRecoveryAcknowledgementSchema),
+  rotateRecoveryCodes,
+);
+authRoutes.post(
+  '/mfa/recovery-codes/acknowledge',
+  authenticate,
+  requireRecentMfa(10, { allowRecoveryAcknowledgementPending: true }),
+  validate(mfaRecoveryAcknowledgementSchema),
+  acknowledgeRecoveryCodes,
+);
+
 authRoutes.post(
   '/verify-email',
   authRateLimit(5),

@@ -6,6 +6,7 @@ import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AdminStatusBadge, PageHeader } from '@/components/admin';
 import { AdminIconButton } from '@/components/admin/AdminIconButton';
+import { AdminSearchField } from '@/components/admin/AdminSearchField';
 import { Button } from '@/components/ui';
 import { api, ApiError } from '@/lib/api/client';
 import type { AdminPrintQueueItem } from '@/lib/api/types';
@@ -31,7 +32,8 @@ function apiErrorMessage(error: unknown): string {
 function formatOptions(item: AdminPrintQueueItem): string {
   return item.selectedOptions
     .map(
-      (option) => `${option.key}: ${option.valueLabel ?? option.value ?? ''}`,
+      (option) =>
+        `${option.label ?? option.key}: ${option.valueLabel ?? option.value ?? ''}`,
     )
     .filter((option) => !option.endsWith(': '))
     .join(' · ');
@@ -91,7 +93,6 @@ export function AdminPrintQueueManagement() {
         page,
         limit: PAGE_SIZE,
       }),
-    retry: false,
   });
   const items = queue.data?.items ?? [];
   const allVisibleSelected =
@@ -99,7 +100,17 @@ export function AdminPrintQueueManagement() {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    applySearch();
+  }
+
+  function applySearch() {
     setQuery(search.trim());
+    setPage(1);
+  }
+
+  function clearSearch() {
+    setSearch('');
+    setQuery('');
     setPage(1);
   }
 
@@ -115,16 +126,20 @@ export function AdminPrintQueueManagement() {
         title="Print queue"
         description="Track production progress for paid orders."
       />
-      <form className="admin-filter-bar" onSubmit={submitSearch}>
-        <label>
-          Search jobs
-          <input
-            className="input"
-            value={search}
-            onChange={(event) => setSearch(event.currentTarget.value)}
-            placeholder="Order, customer or product"
-          />
-        </label>
+      <form
+        className="admin-filter-bar admin-filter-bar--print-queue"
+        onSubmit={submitSearch}
+      >
+        <AdminSearchField
+          id="print-queue-search"
+          label="Print jobs"
+          placeholder="Order, customer or product"
+          value={search}
+          appliedValue={query}
+          onChange={setSearch}
+          onSearch={applySearch}
+          onClear={clearSearch}
+        />
         <label>
           Order status
           <select
@@ -152,7 +167,6 @@ export function AdminPrintQueueManagement() {
             placeholder="Filter by technique"
           />
         </label>
-        <Button type="submit">Search</Button>
       </form>
 
       <section className="admin-panel" aria-labelledby="print-queue-title">

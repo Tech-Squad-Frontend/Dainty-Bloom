@@ -62,7 +62,6 @@ export function AdminAboutMediaManagement() {
     queryKey: ['admin-about-media'],
     queryFn: api.adminAboutMedia,
     enabled: can('media:manage'),
-    retry: false,
   });
   const media = mediaQuery.data ?? [];
 

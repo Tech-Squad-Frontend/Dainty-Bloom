@@ -228,16 +228,25 @@ function routeTitle(pathname: string) {
   );
 }
 
-function AdminAccessGuard({ children }: { children: React.ReactNode }) {
+export function AdminAccessGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, pendingRecoveryAcknowledgement } = useAuth();
   const redirectStarted = useRef(false);
   const [timedOut, setTimedOut] = useState(false);
   const [redirectLoop, setRedirectLoop] = useState(false);
 
   useEffect(() => {
+    if (!isLoading && pendingRecoveryAcknowledgement) {
+      redirectStarted.current = true;
+      const next = [pathname, window.location.search].filter(Boolean).join('');
+      router.replace(
+        '/admin/login?next=' + encodeURIComponent(sanitizeAdminNext(next)),
+      );
+      return;
+    }
+
     if (!isLoading && !user) {
       if (redirectStarted.current) return;
       redirectStarted.current = true;
@@ -266,7 +275,7 @@ function AdminAccessGuard({ children }: { children: React.ReactNode }) {
       return () => window.clearTimeout(resetTimer);
     }
     return undefined;
-  }, [isLoading, pathname, router, user]);
+  }, [isLoading, pathname, pendingRecoveryAcknowledgement, router, user]);
 
   useEffect(() => {
     if (isLoading || !user) {
@@ -275,8 +284,15 @@ function AdminAccessGuard({ children }: { children: React.ReactNode }) {
     }
     const resetTimer = window.setTimeout(() => setTimedOut(false), 0);
     return () => window.clearTimeout(resetTimer);
-  }, [isLoading, user]);
+  }, [isLoading, pendingRecoveryAcknowledgement, user]);
 
+  if (pendingRecoveryAcknowledgement) {
+    return (
+      <main className="admin-guard-loading" role="status">
+        Recovery-code acknowledgement is required. Redirecting to staff sign in.
+      </main>
+    );
+  }
   if (redirectLoop) {
     return (
       <AdminAuthRecovery
@@ -323,15 +339,19 @@ function AdminAccessGuard({ children }: { children: React.ReactNode }) {
   return children;
 }
 
-function AdminPortalGate({ children }: { children: React.ReactNode }) {
+export function AdminPortalGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, pendingRecoveryAcknowledgement } = useAuth();
   const redirectStarted = useRef(false);
   const [timedOut, setTimedOut] = useState(false);
   const [redirectLoop, setRedirectLoop] = useState(false);
 
   useEffect(() => {
+    if (pendingRecoveryAcknowledgement) {
+      redirectStarted.current = false;
+      return;
+    }
     if (!isLoading && user && user.role !== 'customer') {
       const next = new URLSearchParams(window.location.search).get('next');
       const safeNext = sanitizeAdminNext(next);
@@ -364,17 +384,19 @@ function AdminPortalGate({ children }: { children: React.ReactNode }) {
       return () => window.clearTimeout(resetTimer);
     }
     return undefined;
-  }, [isLoading, router, user]);
+  }, [isLoading, pendingRecoveryAcknowledgement, router, user]);
 
   useEffect(() => {
+    if (pendingRecoveryAcknowledgement) return;
     if (isLoading || (user && user.role !== 'customer')) {
       const timeout = window.setTimeout(() => setTimedOut(true), 10_000);
       return () => window.clearTimeout(timeout);
     }
     const resetTimer = window.setTimeout(() => setTimedOut(false), 0);
     return () => window.clearTimeout(resetTimer);
-  }, [isLoading, user]);
+  }, [isLoading, pendingRecoveryAcknowledgement, user]);
 
+  if (pendingRecoveryAcknowledgement) return children;
   if (redirectLoop) {
     return (
       <AdminAuthRecovery
@@ -566,7 +588,6 @@ function AdminGlobalSearch({
     queryKey: ['admin-search', debounced],
     queryFn: () => api.adminSearch(debounced),
     enabled: debounced.length >= 2,
-    retry: false,
   });
 
   useEffect(() => {
@@ -716,7 +737,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     queryFn: api.adminNotifications,
     refetchInterval: 15_000,
     refetchOnWindowFocus: true,
-    retry: false,
     enabled: pathname !== '/admin/login' && Boolean(user),
   });
   const notificationItems = Array.isArray(notifications.data?.items)

@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
+import { CheckoutProgress } from '@/components/orders/CheckoutProgress';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { Button, Checkbox, Input, Textarea } from '@/components/ui';
 import { useSettings } from '@/hooks/useSettings';
@@ -245,6 +246,12 @@ export function CheckoutPage() {
 
   async function submit(values: CheckoutValues) {
     if (submitting) return;
+    if (!settings.data?.stripePublishableKey) {
+      setSubmitError(
+        'Secure payment is currently unavailable. Your order has not been placed. Please try again later.',
+      );
+      return;
+    }
     setSubmitting(true);
     setSubmitError('');
     try {
@@ -323,6 +330,12 @@ export function CheckoutPage() {
 
   async function retryPayment() {
     if (!createdOrderNumber) return;
+    if (!settings.data?.stripePublishableKey) {
+      setSubmitError(
+        'Secure payment is currently unavailable. Your saved order is unchanged. Please try again later.',
+      );
+      return;
+    }
     setSubmitting(true);
     try {
       const email =
@@ -345,8 +358,36 @@ export function CheckoutPage() {
     }
   }
 
+  const paymentDisabled =
+    !settings.data?.stripePublishableKey ||
+    preview.isError ||
+    preview.isFetching ||
+    !preview.data ||
+    preview.data.hasBlockingIssues;
+  const renderPaymentAction = (formId?: string) =>
+    createdOrderNumber ? (
+      <Button
+        type="button"
+        form={formId}
+        loading={submitting}
+        disabled={!settings.data?.stripePublishableKey}
+        onClick={() => void retryPayment()}
+      >
+        Try payment again
+      </Button>
+    ) : (
+      <Button
+        type="submit"
+        form={formId}
+        loading={submitting}
+        disabled={paymentDisabled}
+      >
+        Place order and pay
+      </Button>
+    );
+
   return (
-    <div className="commerce-page">
+    <div className="commerce-page checkout-page">
       <nav aria-label="Breadcrumb" className="breadcrumbs">
         <Link href="/">Home</Link>
         <span aria-hidden="true">/</span>
@@ -360,10 +401,20 @@ export function CheckoutPage() {
           <p>Review your details before placing the order.</p>
         </div>
       </div>
+      <CheckoutProgress activeStep="details" />
       <div className="checkout-mobile-summary">
-        <details className="commerce-card" open>
+        <details className="commerce-card">
           <summary>
-            Your order <ChevronDown size={16} aria-hidden="true" />
+            <span>
+              Your order
+              <strong>
+                {formatMoney(
+                  totals?.totalMinor ?? cart.data.totals.totalMinor,
+                  cart.data.totals.currency,
+                )}
+              </strong>
+            </span>
+            <ChevronDown size={18} aria-hidden="true" />
           </summary>
           <OrderSummary
             lines={lines}
@@ -372,12 +423,13 @@ export function CheckoutPage() {
           />
         </details>
       </div>
-      <div className="checkout-layout">
-        <form
-          className="checkout-form"
-          onSubmit={form.handleSubmit(submit)}
-          noValidate
-        >
+      <form
+        id="checkout-form"
+        className="checkout-layout"
+        onSubmit={form.handleSubmit(submit)}
+        noValidate
+      >
+        <div className="checkout-form">
           {submitError ? (
             <div className="commerce-alert commerce-alert--error" role="alert">
               <AlertCircle size={18} />
@@ -418,7 +470,16 @@ export function CheckoutPage() {
               </Button>
             </div>
           ) : null}
-          <section className="commerce-card checkout-section">
+          {!settings.data?.stripePublishableKey ? (
+            <div className="commerce-alert commerce-alert--error" role="alert">
+              <AlertCircle size={18} aria-hidden="true" />
+              <p>
+                Secure payment is temporarily unavailable. No order will be
+                placed until checkout is ready.
+              </p>
+            </div>
+          ) : null}
+          <section className="commerce-card checkout-section checkout-section--contact">
             <h2>
               <span className="checkout-step-number">1</span> Contact
             </h2>
@@ -445,12 +506,16 @@ export function CheckoutPage() {
               />
             </div>
           </section>
-          <section className="commerce-card checkout-section">
+          <section className="commerce-card checkout-section checkout-section--shipping">
             <h2>
               <span className="checkout-step-number">2</span> Shipping address
             </h2>
+            <p className="checkout-section__intro">
+              Add the delivery details for this order. Your shipping total is
+              confirmed before payment.
+            </p>
             {user?.addresses.length ? (
-              <label className="field">
+              <label className="field checkout-saved-address">
                 <span className="field-label">Use a saved address</span>
                 <select
                   className="input"
@@ -518,7 +583,7 @@ export function CheckoutPage() {
               </p>
             ) : null}
           </section>
-          <section className="commerce-card checkout-section">
+          <section className="commerce-card checkout-section checkout-section--notes">
             <h2>
               <span className="checkout-step-number">3</span> Notes
             </h2>
@@ -532,56 +597,54 @@ export function CheckoutPage() {
               {note.length}/500 characters
             </p>
           </section>
-          <section className="commerce-card checkout-section">
+          <section className="commerce-card checkout-section checkout-section--payment">
             <h2>
-              <span className="checkout-step-number">4</span> Review
+              <span className="checkout-step-number">4</span> Payment
             </h2>
-            <OrderSummary
-              lines={lines}
-              totals={totals}
-              currency={cart.data.totals.currency}
-            />
             <p className="field-hint">
-              You will be redirected to Stripe Checkout to pay securely.
+              Your payment details are entered securely on Stripe. We will
+              redirect you there as soon as your order is ready.
             </p>
-            {createdOrderNumber ? (
-              <Button
-                type="button"
-                loading={submitting}
-                onClick={() => void retryPayment()}
-              >
-                Try payment again
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                loading={submitting}
-                disabled={
-                  preview.isError ||
-                  preview.isFetching ||
-                  !preview.data ||
-                  preview.data.hasBlockingIssues
-                }
-              >
-                Place order and pay
-              </Button>
-            )}
           </section>
-        </form>
+        </div>
         <aside
-          className="commerce-card commerce-summary"
+          className="commerce-card commerce-summary checkout-summary"
           aria-label="Order summary"
         >
-          <h2>Order summary</h2>
+          <div className="checkout-summary__heading">
+            <div>
+              <p className="eyebrow">Almost there</p>
+              <h2>Order summary</h2>
+            </div>
+            <LockKeyhole size={21} aria-hidden="true" />
+          </div>
           <OrderSummary
             lines={lines}
             totals={totals}
             currency={cart.data.totals.currency}
           />
-          <p className="commerce-summary__note">
-            <Link href="/cart">Return to cart</Link>
-          </p>
+          <div className="checkout-summary__payment">
+            <p className="field-hint">
+              You will continue to Stripe for secure payment.
+            </p>
+            {renderPaymentAction()}
+            <p className="commerce-summary__note">
+              <Link href="/cart">Return to cart</Link>
+            </p>
+          </div>
         </aside>
+      </form>
+      <div className="checkout-mobile-bar">
+        <p>
+          <span className="muted">Total</span>
+          <strong>
+            {formatMoney(
+              totals?.totalMinor ?? cart.data.totals.totalMinor,
+              cart.data.totals.currency,
+            )}
+          </strong>
+        </p>
+        {renderPaymentAction('checkout-form')}
       </div>
     </div>
   );

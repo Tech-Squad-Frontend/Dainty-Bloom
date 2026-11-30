@@ -70,12 +70,16 @@ export const createMessageSchema = z.object({
     })
     .strict()
     .superRefine((body, context) => {
-      if (body.submissionId && body.type !== 'general') {
+      if (
+        body.submissionId &&
+        body.type !== 'general' &&
+        body.type !== 'custom_3d_request'
+      ) {
         context.addIssue({
           code: 'custom',
           path: ['submissionId'],
           message:
-            'Submission identifiers are only accepted for general messages',
+            'Submission identifiers are only accepted for general messages and custom product requests',
         });
       }
       if (

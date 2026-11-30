@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, RefreshCw } from 'lucide-react';
 import { AdminStatusBadge, DataTable, PageHeader } from '@/components/admin';
 import { AdminIconButton } from '@/components/admin/AdminIconButton';
+import { AdminSearchField } from '@/components/admin/AdminSearchField';
 import { Button, ErrorState } from '@/components/ui';
 import { useAuth, usePermissions } from '@/components/providers/AuthProvider';
 import { ApiError, api } from '@/lib/api/client';
@@ -38,7 +39,6 @@ export function AdminCustomersManagement({
   const customers = useQuery({
     queryKey: ['admin-customers', { query, page }],
     queryFn: () => api.adminCustomers({ q: query, page, limit: 25 }),
-    retry: false,
   });
   const items = customers.data?.items ?? [];
   const customerId = items.some((item) => item._id === selectedId)
@@ -48,12 +48,21 @@ export function AdminCustomersManagement({
     queryKey: ['admin-customer', customerId],
     queryFn: () => api.adminCustomer(customerId),
     enabled: Boolean(customerId),
-    retry: false,
   });
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    applySearch();
+  }
+
+  function applySearch() {
     setQuery(search.trim());
+    setPage(1);
+  }
+
+  function clearSearch() {
+    setSearch('');
+    setQuery('');
     setPage(1);
   }
 
@@ -64,19 +73,19 @@ export function AdminCustomersManagement({
         description="View customer account details and order history."
       />
       <form
-        className="admin-filter-bar admin-customer-search"
+        className="admin-filter-bar admin-filter-bar--single admin-customer-search"
         onSubmit={submitSearch}
       >
-        <label>
-          Search customers
-          <input
-            className="input"
-            value={search}
-            onChange={(event) => setSearch(event.currentTarget.value)}
-            placeholder="Name or email"
-          />
-        </label>
-        <Button type="submit">Search</Button>
+        <AdminSearchField
+          id="customers-search"
+          label="Customers"
+          placeholder="Name or email"
+          value={search}
+          appliedValue={query}
+          onChange={setSearch}
+          onSearch={applySearch}
+          onClear={clearSearch}
+        />
       </form>
       <div className="admin-operation-layout admin-customer-layout">
         <section className="admin-panel admin-customer-list-panel">
@@ -359,7 +368,6 @@ export function AdminReviewsManagement() {
         ...(status ? { moderationState: status } : {}),
         ...(rating ? { rating: Number(rating) } : {}),
       }),
-    retry: false,
   });
   const moderate = useMutation({
     mutationFn: (input: {
@@ -591,7 +599,6 @@ export function AdminStaffManagement() {
   const staff = useQuery({
     queryKey: ['admin-staff', page],
     queryFn: () => api.adminStaff({ page, limit: 25 }),
-    retry: false,
   });
   const invalidate = async () => {
     setError(null);

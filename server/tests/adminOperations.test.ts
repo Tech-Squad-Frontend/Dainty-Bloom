@@ -26,6 +26,7 @@ vi.mock('nodemailer', () => ({
 import { env } from '../src/config/env';
 import { app } from '../src/app';
 import { listAdminOrders } from '../src/services/adminOrder.service';
+import { getAdminDashboard } from '../src/services/adminAnalytics.service';
 import { adminOrderListSchema } from '../src/validators/order.validators';
 import { encryptMfaSecret } from '../src/utils/mfa';
 import {
@@ -241,13 +242,13 @@ describe('admin operational workflows', () => {
     });
   });
 
-  it('defaults the Orders view to confirmed payment states and retains reconciliation tabs', async () => {
+  it('excludes unpaid checkout attempts from the admin Orders view', async () => {
     const inProduction = await createOrder('in_printing', 'paid');
     const shipped = await createOrder('shipped', 'partially_refunded');
     const completed = await createOrder('completed', 'refunded');
     const cancelled = await createOrder('cancelled', 'refund_due');
-    const pending = await createOrder('pending_payment', 'pending');
-    const failed = await createOrder('pending_payment', 'failed');
+    await createOrder('pending_payment', 'pending');
+    await createOrder('pending_payment', 'failed');
     const parseQuery = (query: Record<string, string> = {}) =>
       adminOrderListSchema.parse({ params: {}, query }).query;
 
@@ -260,16 +261,31 @@ describe('admin operational workflows', () => {
     );
 
     const allOrders = await listAdminOrders(parseQuery({ tab: 'all' }));
-    expect(allOrders.pagination.total).toBe(6);
+    expect(allOrders.pagination.total).toBe(4);
+    expect(allOrders.counts.all).toBe(4);
 
     const pendingOrders = await listAdminOrders(
       parseQuery({ tab: 'pending_payment' }),
     );
-    expect(pendingOrders.pagination.total).toBe(2);
-    expect(pendingOrders.items.map((order) => order.id).sort()).toEqual(
-      [pending, failed].map((order) => order._id.toString()).sort(),
-    );
+    expect(pendingOrders.pagination.total).toBe(0);
+    expect(pendingOrders.items).toHaveLength(0);
     expect(await Order.countDocuments()).toBe(6);
+  });
+
+  it('counts only confirmed orders in dashboard order metrics', async () => {
+    const paid = await createOrder('in_printing', 'paid');
+    await createOrder('pending_payment', 'pending');
+    await createOrder('pending_payment', 'failed');
+
+    const dashboard = await getAdminDashboard('7d');
+
+    expect(dashboard.newOrdersInRange).toBe(1);
+    expect(dashboard.ordersByStatus.in_printing).toBe(1);
+    expect(dashboard.ordersByStatus.pending_payment).toBe(0);
+    expect(dashboard.recentOrders.map((order) => order.orderNumber)).toEqual([
+      paid.orderNumber,
+    ]);
+    expect(dashboard.pendingPayment).toBe(2);
   });
 
   it('updates message status through the existing staff workflow', async () => {
@@ -941,7 +957,14 @@ async function createOrder(
     subtotalMinor: 3000,
     totalMinor: 3000,
     currency: 'USD',
-    payment: { status: paymentStatus },
+    payment: {
+      status: paymentStatus,
+      ...(['paid', 'partially_refunded', 'refunded', 'refund_due'].includes(
+        paymentStatus,
+      )
+        ? { paidAt: new Date() }
+        : {}),
+    },
     status,
   });
 }

@@ -2,10 +2,21 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { AlertCircle, ArrowRight, RefreshCw, ShoppingBag, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Pencil,
+  RefreshCw,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { ArtworkUpload, type Artwork } from '@/components/catalog/ProductDetailClient';
+import {
+  ArtworkUpload,
+  type Artwork,
+} from '@/components/catalog/ProductDetailClient';
+import { CheckoutProgress } from '@/components/orders/CheckoutProgress';
 import { Button, ConfirmDialog, QuantityStepper } from '@/components/ui';
 import { useSettings } from '@/hooks/useSettings';
 import { api, ApiError, uploadArtwork } from '@/lib/api/client';
@@ -27,7 +38,9 @@ export function CartPage() {
   const preview = useQuery({
     queryKey: ['checkout-preview'],
     queryFn: api.checkoutPreview,
-    enabled: Boolean(settings.data?.shippingConfigured && cart.data?.items.length),
+    enabled: Boolean(
+      settings.data?.shippingConfigured && cart.data?.items.length,
+    ),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
   });
@@ -41,10 +54,13 @@ export function CartPage() {
       setClearOpen(false);
     },
   });
-  const blockingLines = cart.data?.items.filter((item) =>
-    item.issues.some((issue) => issue.blocking),
-  ) ?? [];
+  const blockingLines =
+    cart.data?.items.filter((item) =>
+      item.issues.some((issue) => issue.blocking),
+    ) ?? [];
   const checkoutBlocked = Boolean(cart.data?.hasBlockingIssues);
+  const stripeConfigured = Boolean(settings.data?.stripePublishableKey);
+  const checkoutDisabled = checkoutBlocked || !stripeConfigured;
 
   if (cart.isPending) {
     return (
@@ -66,7 +82,11 @@ export function CartPage() {
       <div className="commerce-page commerce-state" role="alert">
         <AlertCircle aria-hidden="true" />
         <h1>Your cart could not be loaded</h1>
-        <p>{cart.error instanceof ApiError ? cart.error.message : 'Please try again.'}</p>
+        <p>
+          {cart.error instanceof ApiError
+            ? cart.error.message
+            : 'Please try again.'}
+        </p>
         <Button variant="secondary" onClick={() => void cart.refetch()}>
           <RefreshCw size={17} aria-hidden="true" /> Retry
         </Button>
@@ -78,13 +98,17 @@ export function CartPage() {
     return (
       <div className="commerce-page">
         <nav aria-label="Breadcrumb" className="breadcrumbs">
-          <Link href="/">Home</Link><span aria-hidden="true">/</span><span aria-current="page">Cart</span>
+          <Link href="/">Home</Link>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">Cart</span>
         </nav>
         <section className="commerce-card commerce-empty">
           <ShoppingBag size={38} aria-hidden="true" />
           <h1>Your cart is empty</h1>
           <p>Find something lovely to make your own.</p>
-          <Link className="button button--primary button--md" href="/shop">Browse the shop</Link>
+          <Link className="button button--primary button--md" href="/shop">
+            Browse the shop
+          </Link>
         </section>
       </div>
     );
@@ -94,12 +118,15 @@ export function CartPage() {
     <CartSummary
       cart={cart.data}
       blocked={checkoutBlocked}
-      stripeConfigured={Boolean(settings.data?.stripePublishableKey)}
+      stripeConfigured={stripeConfigured}
+      paymentSettingsLoaded={settings.isSuccess}
       shippingConfigured={Boolean(settings.data?.shippingConfigured)}
       shippingMinor={preview.data?.shippingMinor}
       taxMinor={preview.data?.taxMinor}
       totalMinor={preview.data?.totalMinor}
-      shippingLoading={Boolean(settings.data?.shippingConfigured && preview.isPending)}
+      shippingLoading={Boolean(
+        settings.data?.shippingConfigured && preview.isPending,
+      )}
       onClear={() => setClearOpen(true)}
       clearLoading={clear.isPending}
     />
@@ -108,44 +135,88 @@ export function CartPage() {
   return (
     <div className="commerce-page">
       <nav aria-label="Breadcrumb" className="breadcrumbs">
-        <Link href="/">Home</Link><span aria-hidden="true">/</span><span aria-current="page">Cart</span>
+        <Link href="/">Home</Link>
+        <span aria-hidden="true">/</span>
+        <span aria-current="page">Cart</span>
       </nav>
-      <div className="commerce-page__heading">
-        <div>
+      <div className="commerce-page__heading cart-page__heading">
+        <div className="cart-page__title">
           <h1>Your cart</h1>
-          <p>{cart.data.totals.itemCount} {cart.data.totals.itemCount === 1 ? 'item' : 'items'}</p>
+          <span className="cart-page__count">
+            {cart.data.totals.itemCount}{' '}
+            {cart.data.totals.itemCount === 1 ? 'item' : 'items'}
+          </span>
         </div>
-        <Link className="text-link" href="/shop">Continue shopping <ArrowRight size={16} aria-hidden="true" /></Link>
+        <Link className="text-link" href="/shop">
+          Continue shopping <ArrowRight size={16} aria-hidden="true" />
+        </Link>
       </div>
+      <CheckoutProgress activeStep="cart" />
       {blockingLines.length ? (
         <div className="commerce-alert" role="alert">
           <AlertCircle size={20} aria-hidden="true" />
-          <p>{blockingLines.length} {blockingLines.length === 1 ? 'item needs' : 'items need'} attention before you can check out.</p>
+          <p>
+            {blockingLines.length}{' '}
+            {blockingLines.length === 1 ? 'item needs' : 'items need'} attention
+            before you can check out.
+          </p>
+        </div>
+      ) : null}
+      {settings.isError ? (
+        <div className="commerce-alert commerce-alert--error" role="alert">
+          <AlertCircle size={18} aria-hidden="true" />
+          <p>Checkout settings could not be confirmed.</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => void settings.refetch()}
+          >
+            Retry settings
+          </Button>
         </div>
       ) : null}
       {settings.data?.shippingConfigured && preview.isError ? (
         <div className="commerce-alert commerce-alert--error" role="alert">
           <AlertCircle size={18} aria-hidden="true" />
           <p>Shipping could not be calculated right now.</p>
-          <Button size="sm" variant="secondary" onClick={() => void preview.refetch()}>Retry shipping</Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => void preview.refetch()}
+          >
+            Retry shipping
+          </Button>
         </div>
       ) : null}
       <div className="cart-layout">
         <section className="cart-items" aria-label="Cart items">
           {cart.data.items.map((item) => (
-            <CartLine key={item.itemId} item={item} currency={cart.data!.totals.currency} />
+            <CartLine
+              key={item.itemId}
+              item={item}
+              currency={cart.data!.totals.currency}
+            />
           ))}
         </section>
         {summary}
       </div>
       <div className="cart-mobile-bar">
-        <p><span className="muted">Total</span><br /><strong>{formatMoney(preview.data?.totalMinor ?? cart.data.totals.totalMinor, cart.data.totals.currency)}</strong></p>
+        <p>
+          <span className="muted">Total</span>
+          <br />
+          <strong>
+            {formatMoney(
+              preview.data?.totalMinor ?? cart.data.totals.totalMinor,
+              cart.data.totals.currency,
+            )}
+          </strong>
+        </p>
         <Link
-          className={`button button--primary button--md${checkoutBlocked ? ' is-disabled' : ''}`}
+          className={`button button--primary button--md${checkoutDisabled ? ' is-disabled' : ''}`}
           href="/checkout"
-          aria-disabled={checkoutBlocked}
+          aria-disabled={checkoutDisabled}
           onClick={(event) => {
-            if (checkoutBlocked) event.preventDefault();
+            if (checkoutDisabled) event.preventDefault();
           }}
         >
           Checkout
@@ -210,12 +281,16 @@ function CartLine({
       return { previous };
     },
     onError: (_error, _input, context) => {
-      if (context?.previous) queryClient.setQueryData(cartKey, context.previous);
+      if (context?.previous)
+        queryClient.setQueryData(cartKey, context.previous);
       setQuantity(item.quantity);
     },
     onSuccess: (updated) => {
       queryClient.setQueryData(cartKey, updated);
-      setQuantity(updated.items.find((line) => line.itemId === item.itemId)?.quantity ?? item.quantity);
+      setQuantity(
+        updated.items.find((line) => line.itemId === item.itemId)?.quantity ??
+          item.quantity,
+      );
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: cartKey });
@@ -255,7 +330,11 @@ function CartLine({
       ]);
       if (previousId) await api.removeArtwork(previousId);
     } catch (error) {
-      setUploadError(error instanceof ApiError ? error.message : 'The artwork could not be attached to this item.');
+      setUploadError(
+        error instanceof ApiError
+          ? error.message
+          : 'The artwork could not be attached to this item.',
+      );
     } finally {
       setProgress(null);
     }
@@ -272,35 +351,81 @@ function CartLine({
         queryClient.invalidateQueries({ queryKey: summaryKey }),
       ]);
     } catch (error) {
-      setUploadError(error instanceof ApiError ? error.message : 'The artwork could not be removed.');
+      setUploadError(
+        error instanceof ApiError
+          ? error.message
+          : 'The artwork could not be removed.',
+      );
     }
   }
 
   return (
     <article className="commerce-card cart-line">
-      <Link className="cart-line__image" href={item.slug ? `/product/${item.slug}` : '/shop'} aria-label={`View ${item.title}`}>
-        {item.image ? <Image src={item.image} alt="" fill sizes="(max-width: 767px) 80px, 104px" /> : <ShoppingBag aria-hidden="true" />}
+      <Link
+        className="cart-line__image"
+        href={item.slug ? `/product/${item.slug}` : '/shop'}
+        aria-label={`View ${item.title}`}
+      >
+        {item.image ? (
+          <Image
+            src={item.image}
+            alt=""
+            fill
+            sizes="(max-width: 767px) 80px, 104px"
+          />
+        ) : (
+          <ShoppingBag aria-hidden="true" />
+        )}
       </Link>
       <div className="cart-line__content">
         <div className="cart-line__top">
-          <h2><Link href={item.slug ? `/product/${item.slug}` : '/shop'}>{item.title}</Link></h2>
+          <h2>
+            <Link href={item.slug ? `/product/${item.slug}` : '/shop'}>
+              {item.title}
+            </Link>
+          </h2>
           <strong>{formatMoney(item.lineTotalMinor, currency)}</strong>
         </div>
         {item.selectedOptions.length ? (
-          <ul className="cart-options" aria-label="Selected options">
+          <dl className="cart-options" aria-label="Selected options">
             {item.selectedOptions.map((option) => (
-              <li key={option.key}>{option.label}: {option.valueLabel}</li>
+              <div className="cart-options__item" key={option.key}>
+                <dt>{option.label}</dt>
+                <dd>
+                  {/colou?r/i.test(`${option.key} ${option.label}`) ? (
+                    <span
+                      className="cart-options__swatch"
+                      style={{
+                        backgroundColor: /^#[0-9a-f]{6}$/i.test(
+                          option.hex ?? '',
+                        )
+                          ? option.hex
+                          : '#E2E8F0',
+                      }}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  {option.valueLabel}
+                </dd>
+              </div>
             ))}
-          </ul>
+          </dl>
         ) : null}
         {item.artworkAccepted ? (
           <div className="cart-line__artwork">
             {item.artwork?.previewUrl ? (
-              <Image src={item.artwork.previewUrl} alt="" width={44} height={55} unoptimized />
+              <Image
+                src={item.artwork.previewUrl}
+                alt=""
+                width={44}
+                height={55}
+                unoptimized
+              />
             ) : null}
             {item.artwork ? (
               <span>
-                {item.artwork.originalFilename} · {artworkStatusLabel(item.artworkStatus)}
+                {item.artwork.originalFilename} ·{' '}
+                {artworkStatusLabel(item.artworkStatus)}
               </span>
             ) : item.artworkRequired ? (
               <span>Artwork is required before checkout.</span>
@@ -310,19 +435,44 @@ function CartLine({
           </div>
         ) : null}
         {item.issues.map((issue) => (
-          <div className={`commerce-alert${issue.code === 'ARTWORK_REQUIRED' ? '' : ' commerce-alert--error'}`} role={issue.blocking ? 'alert' : 'status'} key={`${issue.code}-${issue.message}`}>
+          <div
+            className={`commerce-alert${issue.code === 'ARTWORK_REQUIRED' ? '' : ' commerce-alert--error'}`}
+            role={issue.blocking ? 'alert' : 'status'}
+            key={`${issue.code}-${issue.message}`}
+          >
             <AlertCircle size={18} aria-hidden="true" />
             <div>
               <p>{issue.message}</p>
               {issue.code === 'PRICE_CHANGED' ? (
-                <p>Previous price: {formatMoney(issue.oldPriceMinor ?? 0, currency)} · Current price: {formatMoney(issue.newPriceMinor ?? item.unitPriceMinor, currency)}</p>
+                <p>
+                  Previous price:{' '}
+                  {formatMoney(issue.oldPriceMinor ?? 0, currency)} · Current
+                  price:{' '}
+                  {formatMoney(
+                    issue.newPriceMinor ?? item.unitPriceMinor,
+                    currency,
+                  )}
+                </p>
               ) : null}
             </div>
             {issue.code === 'PRICE_CHANGED' ? (
-              <Button size="sm" variant="secondary" loading={mutation.isPending} onClick={() => mutation.mutate({ quantity: item.quantity })}>Update price</Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={mutation.isPending}
+                onClick={() => mutation.mutate({ quantity: item.quantity })}
+              >
+                Update price
+              </Button>
             ) : null}
             {issue.code === 'PRODUCT_UNAVAILABLE' ? (
-              <Button size="sm" variant="secondary" onClick={() => setRemoveOpen(true)}>Remove item</Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setRemoveOpen(true)}
+              >
+                Remove item
+              </Button>
             ) : null}
           </div>
         ))}
@@ -332,25 +482,33 @@ function CartLine({
               artworkRequired: item.artworkRequired,
               artworkRequirements: item.artworkRequirements,
             }}
-            artwork={item.artwork ? {
-              id: item.artwork.id,
-              name: item.artwork.originalFilename,
-              mime: item.artwork.detectedMimeType,
-              sizeBytes: 0,
-              ...(item.artwork.previewUrl ? { preview: item.artwork.previewUrl } : {}),
-            } satisfies Artwork : null}
+            artwork={
+              item.artwork
+                ? ({
+                    id: item.artwork.id,
+                    name: item.artwork.originalFilename,
+                    mime: item.artwork.detectedMimeType,
+                    sizeBytes: 0,
+                    ...(item.artwork.previewUrl
+                      ? { preview: item.artwork.previewUrl }
+                      : {}),
+                  } satisfies Artwork)
+                : null
+            }
             progress={progress}
             error={uploadError}
             onSelect={(file) => void selectArtwork(file)}
             onRemove={() => void removeArtwork()}
             maxBytes={settings.data?.artwork.maxBytes}
-            mimeTypes={item.artworkRequirements.allowedFormats.length
-              ? item.artworkRequirements.allowedFormats
-              : settings.data?.artwork.allowedMimeTypes ?? []}
+            mimeTypes={
+              item.artworkRequirements.allowedFormats.length
+                ? item.artworkRequirements.allowedFormats
+                : (settings.data?.artwork.allowedMimeTypes ?? [])
+            }
           />
         ) : null}
         <div className="cart-line__prices">
-          <div className="cart-line__actions">
+          <div className="cart-line__quantity">
             <QuantityStepper
               value={quantity}
               onChange={setQuantity}
@@ -358,20 +516,45 @@ function CartLine({
               max={99}
               label={`Quantity for ${item.title}`}
             />
-            {mutation.isPending ? <span className="muted" role="status">Updating…</span> : null}
-            <Link className="commerce-text-button" href={item.slug ? `/product/${item.slug}` : '/shop'}>Edit options</Link>
-            <button type="button" className="commerce-text-button" onClick={() => setRemoveOpen(true)}>
-              <Trash2 size={15} aria-hidden="true" /> Remove
+            {mutation.isPending ? (
+              <span className="muted" role="status">
+                Updating…
+              </span>
+            ) : null}
+            <span className="muted">
+              {formatMoney(item.unitPriceMinor, currency)} each
+            </span>
+          </div>
+          <div className="cart-line__actions">
+            <Link
+              className="cart-line__icon-button"
+              href={item.slug ? `/product/${item.slug}` : '/shop'}
+              aria-label={`Edit options for ${item.title}`}
+              title="Edit options"
+            >
+              <Pencil size={17} aria-hidden="true" />
+            </Link>
+            <button
+              type="button"
+              className="cart-line__icon-button cart-line__icon-button--danger"
+              onClick={() => setRemoveOpen(true)}
+              aria-label={`Remove ${item.title} from cart`}
+              title="Remove item"
+            >
+              <Trash2 size={17} aria-hidden="true" />
             </button>
           </div>
-          <span className="muted">{formatMoney(item.unitPriceMinor, currency)} each</span>
         </div>
         {mutation.isError ? (
           <p className="field-error" role="alert">
-            {mutation.error instanceof ApiError ? mutation.error.message : 'The cart could not be updated. Please retry.'}
+            {mutation.error instanceof ApiError
+              ? mutation.error.message
+              : 'The cart could not be updated. Please retry.'}
           </p>
         ) : null}
-        {item.availability === 'low_stock' ? <p className="field-hint">Low stock — please check your quantity.</p> : null}
+        {item.availability === 'low_stock' ? (
+          <p className="field-hint">Low stock — please check your quantity.</p>
+        ) : null}
       </div>
       <ConfirmDialog
         open={removeOpen}
@@ -389,6 +572,7 @@ function CartSummary({
   cart,
   blocked,
   stripeConfigured,
+  paymentSettingsLoaded,
   shippingConfigured,
   shippingMinor,
   taxMinor,
@@ -400,6 +584,7 @@ function CartSummary({
   cart: CartView;
   blocked: boolean;
   stripeConfigured: boolean;
+  paymentSettingsLoaded: boolean;
   shippingConfigured: boolean;
   shippingMinor?: number;
   taxMinor?: number;
@@ -411,32 +596,85 @@ function CartSummary({
   return (
     <aside className="commerce-card commerce-summary" aria-label="Cart summary">
       <h2>Order summary</h2>
-      <div className="commerce-row"><span>Subtotal</span><span>{formatMoney(cart.totals.subtotalMinor, cart.totals.currency)}</span></div>
-      {cart.totals.discountMinor > 0 ? <div className="commerce-row"><span>Discount</span><span>−{formatMoney(cart.totals.discountMinor, cart.totals.currency)}</span></div> : null}
+      <div className="commerce-row">
+        <span>Subtotal</span>
+        <span>
+          {formatMoney(cart.totals.subtotalMinor, cart.totals.currency)}
+        </span>
+      </div>
+      {cart.totals.discountMinor > 0 ? (
+        <div className="commerce-row">
+          <span>Discount</span>
+          <span>
+            −{formatMoney(cart.totals.discountMinor, cart.totals.currency)}
+          </span>
+        </div>
+      ) : null}
       <div className="commerce-row">
         <span>Shipping</span>
-        <span>{shippingLoading ? 'Calculating…' : shippingConfigured && shippingMinor !== undefined ? formatMoney(shippingMinor, cart.totals.currency) : 'Calculated at checkout'}</span>
+        <span>
+          {shippingLoading
+            ? 'Calculating…'
+            : shippingConfigured && shippingMinor !== undefined
+              ? formatMoney(shippingMinor, cart.totals.currency)
+              : 'Calculated at checkout'}
+        </span>
       </div>
-      {shippingConfigured && taxMinor ? <div className="commerce-row"><span>Tax</span><span>{formatMoney(taxMinor, cart.totals.currency)}</span></div> : null}
-      <div className="commerce-row commerce-summary__total"><span>Total</span><span>{shippingLoading ? 'Calculating…' : formatMoney(totalMinor ?? cart.totals.totalMinor, cart.totals.currency)}</span></div>
-      {blocked ? <p className="commerce-summary__note">Resolve the flagged items to continue to checkout.</p> : null}
+      {shippingConfigured && taxMinor ? (
+        <div className="commerce-row">
+          <span>Tax</span>
+          <span>{formatMoney(taxMinor, cart.totals.currency)}</span>
+        </div>
+      ) : null}
+      <div className="commerce-row commerce-summary__total">
+        <span>Total</span>
+        <span>
+          {shippingLoading
+            ? 'Calculating…'
+            : formatMoney(
+                totalMinor ?? cart.totals.totalMinor,
+                cart.totals.currency,
+              )}
+        </span>
+      </div>
+      {blocked ? (
+        <p className="commerce-summary__note">
+          Resolve the flagged items to continue to checkout.
+        </p>
+      ) : null}
+      {paymentSettingsLoaded && !stripeConfigured ? (
+        <p className="commerce-summary__note" role="status">
+          Secure checkout is temporarily unavailable. Please try again later.
+        </p>
+      ) : null}
       <div className="commerce-summary__actions">
         <Link
-          className={`button button--primary button--md${blocked ? ' is-disabled' : ''}`}
+          className={`button button--primary button--md${blocked || !stripeConfigured ? ' is-disabled' : ''}`}
           href="/checkout"
-          aria-disabled={blocked}
+          aria-disabled={blocked || !stripeConfigured}
           onClick={(event) => {
-            if (blocked) event.preventDefault();
+            if (blocked || !stripeConfigured) event.preventDefault();
           }}
         >
           Checkout
         </Link>
-        <Link className="button button--secondary button--md" href="/shop">Continue shopping</Link>
-        <button className="commerce-text-button" type="button" onClick={onClear} disabled={clearLoading}>
+        <Link className="button button--secondary button--md" href="/shop">
+          Continue shopping
+        </Link>
+        <button
+          className="commerce-text-button"
+          type="button"
+          onClick={onClear}
+          disabled={clearLoading}
+        >
           {clearLoading ? 'Clearing…' : 'Clear cart'}
         </button>
       </div>
-      {stripeConfigured ? <p className="commerce-summary__note">Secure payments powered by Stripe.</p> : null}
+      {stripeConfigured ? (
+        <p className="commerce-summary__note">
+          Secure payments powered by Stripe.
+        </p>
+      ) : null}
     </aside>
   );
 }

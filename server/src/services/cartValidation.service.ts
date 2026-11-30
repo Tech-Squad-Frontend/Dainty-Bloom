@@ -8,6 +8,10 @@ import {
 } from '../models';
 import type { IArtworkAsset } from '../models/ArtworkAsset';
 import { AppError } from '../utils/AppError';
+import {
+  findProductOptionGroup,
+  normalizeProductOptionGroups,
+} from '../utils/productOptions';
 import { calculateUnitPrice } from './pricing.service';
 import { isPublicProduct } from './productVisibility.service';
 
@@ -369,10 +373,9 @@ function humanReadableOptions(
   product: CurrentProduct,
   selected: readonly { key: string; value: string }[],
 ): ValidatedCartLine['selectedOptions'] {
+  const optionGroups = normalizeProductOptionGroups(product.optionGroups);
   return selected.map((option) => {
-    const group = product.optionGroups.find(
-      (entry) => entry.key === option.key,
-    );
+    const group = findProductOptionGroup(optionGroups, option.key);
     const value = group?.values.find((entry) => entry.value === option.value);
     if (!group || !value || !value.isAvailable) throw optionIssueError();
     return {
@@ -380,6 +383,7 @@ function humanReadableOptions(
       label: group.label,
       value: option.value,
       valueLabel: value.label,
+      ...(value.hex ? { hex: value.hex } : {}),
     };
   });
 }

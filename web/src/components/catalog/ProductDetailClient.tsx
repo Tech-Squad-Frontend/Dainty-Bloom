@@ -35,9 +35,12 @@ import {
   StarRating,
   WishlistToggle,
 } from './CatalogComponents';
+import { ProductOptionGroup } from './ProductOptionGroup';
+import { ProductInformationTabs } from './ProductInformationTabs';
 import { ReviewsPanel } from './ReviewsPanel';
 
 type SelectedOptions = Record<string, string>;
+
 export type Artwork = {
   id: string;
   name: string;
@@ -129,7 +132,12 @@ export function ProductDetailClient({
   const [selected, setSelected] = useState<SelectedOptions>(() =>
     Object.fromEntries(
       product.optionGroups
-        .filter((group) => group.required && group.values.length === 1)
+        .filter(
+          (group) =>
+            group.required &&
+            group.values.length === 1 &&
+            group.values[0]?.isAvailable,
+        )
         .map((group) => [group.key, group.values[0]?.value ?? '']),
     ),
   );
@@ -149,7 +157,12 @@ export function ProductDetailClient({
       (group) => selected[group.key] === debouncedOptions[group.key],
     );
   const requiredOptionsComplete = product.optionGroups.every(
-    (group) => !group.required || Boolean(debouncedOptions[group.key]),
+    (group) =>
+      !group.required ||
+      group.values.some(
+        (value) =>
+          value.value === debouncedOptions[group.key] && value.isAvailable,
+      ),
   );
   const quote = useQuery({
     queryKey: ['product-quote', product.slug, optionsArray, debouncedQuantity],
@@ -557,7 +570,13 @@ export function ProductDetailClient({
           </Link>
           <h1 id="product-title">{product.title}</h1>
           {(product.ratingCount ?? 0) > 0 ? (
-            <a className="product-rating-link" href="#reviews">
+            <a
+              className="product-rating-link"
+              href="#reviews"
+              onClick={() =>
+                window.dispatchEvent(new Event('product:show-reviews'))
+              }
+            >
               <StarRating
                 rating={product.ratingAverage}
                 count={product.ratingCount}
@@ -605,111 +624,18 @@ export function ProductDetailClient({
 
           <div className="product-option-groups">
             {product.optionGroups.map((group) => (
-              <fieldset className="product-option-group" key={group.key}>
-                <legend>
-                  {group.label}
-                  {group.required ? (
-                    <span className="required-label">Required</span>
-                  ) : null}
-                  {group.key.toLowerCase().includes('color') ||
-                  group.key.toLowerCase().includes('colour') ? (
-                    <span className="selected-option-name">
-                      {group.values.find(
-                        (item) => item.value === selected[group.key],
-                      )?.label ?? 'Choose a colour'}
-                    </span>
-                  ) : null}
-                </legend>
-                {group.key === 'color' || group.key === 'colour' ? (
-                  <div className="option-color-values">
-                    {group.values.map((value) => (
-                      <div className="option-color-choice" key={value.value}>
-                        <button
-                          type="button"
-                          className={`option-color${selected[group.key] === value.value ? ' is-selected' : ''}`}
-                          aria-label={`${value.label}${value.priceModifierMinor ? `, ${formatMoney(value.priceModifierMinor, product.currency)} price difference` : ''}`}
-                          aria-pressed={selected[group.key] === value.value}
-                          onClick={() =>
-                            setSelected((current) => ({
-                              ...current,
-                              [group.key]: value.value,
-                            }))
-                          }
-                        >
-                          <span
-                            className="option-color__swatch"
-                            style={{ backgroundColor: value.hex ?? '#E2E8F0' }}
-                          />
-                        </button>
-                        {value.priceModifierMinor !== 0 ? (
-                          <small>
-                            {value.priceModifierMinor > 0 ? '+' : ''}
-                            {formatMoney(
-                              value.priceModifierMinor,
-                              product.currency,
-                            )}
-                          </small>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                ) : !/size|capacity/i.test(`${group.key} ${group.label}`) &&
-                  group.values.length > 5 ? (
-                  <select
-                    aria-label={group.label}
-                    value={selected[group.key] ?? ''}
-                    required={group.required}
-                    onChange={(event) =>
-                      setSelected((current) => ({
-                        ...current,
-                        [group.key]: event.target.value,
-                      }))
-                    }
-                  >
-                    <option value="">Choose {group.label.toLowerCase()}</option>
-                    {group.values.map((value) => (
-                      <option key={value.value} value={value.value}>
-                        {value.label}
-                        {value.priceModifierMinor
-                          ? ` (${value.priceModifierMinor > 0 ? '+' : ''}${formatMoney(value.priceModifierMinor, product.currency)})`
-                          : ''}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="option-pill-values">
-                    {group.values.map((value) => (
-                      <button
-                        key={value.value}
-                        type="button"
-                        className={
-                          selected[group.key] === value.value
-                            ? 'is-selected'
-                            : ''
-                        }
-                        aria-pressed={selected[group.key] === value.value}
-                        onClick={() =>
-                          setSelected((current) => ({
-                            ...current,
-                            [group.key]: value.value,
-                          }))
-                        }
-                      >
-                        {value.label}
-                        {value.priceModifierMinor !== 0 ? (
-                          <small>
-                            {value.priceModifierMinor > 0 ? '+' : ''}
-                            {formatMoney(
-                              value.priceModifierMinor,
-                              product.currency,
-                            )}
-                          </small>
-                        ) : null}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </fieldset>
+              <ProductOptionGroup
+                key={group.key}
+                group={group}
+                currency={product.currency}
+                selectedValue={selected[group.key]}
+                onChange={(value) =>
+                  setSelected((current) => ({
+                    ...current,
+                    [group.key]: value,
+                  }))
+                }
+              />
             ))}
           </div>
           {product.quantityPricing.length ? (
@@ -801,23 +727,23 @@ export function ProductDetailClient({
         <p className="product-description">{product.description}</p>
       </section>
 
+      <ProductInformationTabs
+        shipping={<ShippingInformation settings={settings.data} />}
+        reviews={
+          <div className="product-info-section product-reviews-section">
+            {showReviews ? (
+              <ReviewsPanel slug={product.slug} />
+            ) : (
+              <>
+                <h2>Customer reviews</h2>
+                <p>Reviews are not loaded for this sample product.</p>
+              </>
+            )}
+          </div>
+        }
+      />
+
       <div className="product-information">
-        <nav className="product-tabs" aria-label="Product information sections">
-          <a href="#description">Description</a>
-          {product.specifications.length ? (
-            <a href="#specifications">Specifications</a>
-          ) : null}
-          {product.artworkRequired ||
-          product.artworkRequirements.notes ||
-          product.artworkRequirements.allowedFormats.length ? (
-            <a href="#artwork-requirements">Artwork requirements</a>
-          ) : null}
-          {product.quantityPricing.length ? (
-            <a href="#bulk-pricing">Bulk pricing</a>
-          ) : null}
-          <a href="#shipping">Shipping information</a>
-          <a href="#reviews">Reviews</a>
-        </nav>
         {product.specifications.length ? (
           <section id="specifications" className="product-info-section">
             <h2>Specifications</h2>
@@ -873,7 +799,6 @@ export function ProductDetailClient({
             </table>
           </section>
         ) : null}
-        <ShippingInformation settings={settings.data} />
         <div className="product-mobile-accordions">
           {product.specifications.length ? (
             <Accordion title="Specifications">
@@ -906,25 +831,8 @@ export function ProductDetailClient({
               ))}
             </Accordion>
           ) : null}
-          <Accordion title="Shipping information">
-            <ShippingInformation settings={settings.data} />
-          </Accordion>
         </div>
       </div>
-
-      <section
-        id="reviews"
-        className="product-info-section product-reviews-section"
-      >
-        {showReviews ? (
-          <ReviewsPanel slug={product.slug} />
-        ) : (
-          <>
-            <h2>Customer reviews</h2>
-            <p>Reviews are not loaded for this sample product.</p>
-          </>
-        )}
-      </section>
 
       {product.relatedProducts.length ? (
         <section className="product-related" aria-labelledby="related-title">

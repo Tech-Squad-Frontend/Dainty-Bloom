@@ -129,7 +129,6 @@ export function FaqsManagement() {
     queryKey: ['admin-faqs'],
     queryFn: api.adminFaqs,
     enabled: canWrite,
-    retry: false,
   });
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<AdminFaq | null>(null);

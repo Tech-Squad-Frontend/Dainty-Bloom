@@ -77,7 +77,14 @@ export async function listAdminOrders(query: AdminOrderListQuery) {
           },
         ],
         total: [{ $match: match }, { $count: 'count' }],
-        counts: [{ $group: { _id: '$status', count: { $sum: 1 } } }],
+        counts: [
+          {
+            $match: {
+              'payment.status': { $in: CONFIRMED_PAYMENT_STATUSES },
+            },
+          },
+          { $group: { _id: '$status', count: { $sum: 1 } } },
+        ],
       },
     },
   ]);
@@ -785,10 +792,10 @@ export async function getCustomerAdminDetail(id: string) {
 }
 
 function buildOrderMatch(query: AdminOrderListQuery): Record<string, unknown> {
-  const match: Record<string, unknown> = {};
-  if (query.tab === 'paid') {
-    match['payment.status'] = { $in: CONFIRMED_PAYMENT_STATUSES };
-  } else if (query.tab !== 'all') {
+  const match: Record<string, unknown> = {
+    'payment.status': { $in: CONFIRMED_PAYMENT_STATUSES },
+  };
+  if (query.tab !== 'paid' && query.tab !== 'all') {
     match.status = query.tab;
   }
   if (query.from || query.to) {

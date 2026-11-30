@@ -10,6 +10,20 @@ export function requireRole(...roles: UserRole[]): RequestHandler {
       return;
     }
 
+    if (
+      req.user.role !== 'customer' &&
+      req.user.mfaRecoveryAcknowledgementPending
+    ) {
+      next(
+        new AppError(
+          'Recovery-code acknowledgement is required',
+          403,
+          'MFA_RECOVERY_ACK_REQUIRED',
+        ),
+      );
+      return;
+    }
+
     if (!roles.includes(req.user.role)) {
       next(new AppError('Insufficient permissions', 403, 'FORBIDDEN'));
       return;

@@ -6,6 +6,7 @@ import type { CookieOptions, Response } from 'express';
 import { env } from '../config/env';
 import { User, type IAddress, type IUser } from '../models/User';
 import { AppError } from '../utils/AppError';
+import { logger } from '../utils/logger';
 import { logAuditEvent } from './audit.service';
 import { mergeGuestCart } from './cart.service';
 import { getMailer } from './mailer';
@@ -28,6 +29,7 @@ export interface SafeUser {
   email: string;
   role: IUser['role'];
   accountState: IUser['accountState'];
+  mfaRecoveryAcknowledgementPending: boolean;
   phone?: string;
   addresses: IAddress[];
   emailVerified: boolean;
@@ -48,6 +50,7 @@ export function toSafeUser(user: IUser): SafeUser {
     email: user.email,
     role: user.role,
     accountState: user.accountState,
+    mfaRecoveryAcknowledgementPending: user.mfaRecoveryAcknowledgementPending,
     phone: user.phone,
     addresses: user.addresses,
     emailVerified: user.emailVerified,
@@ -60,6 +63,10 @@ export function toSafeUser(user: IUser): SafeUser {
 export function setAuthCookies(res: Response, user: IUser): void {
   res.clearCookie(ACCESS_COOKIE, cookieOptions(LEGACY_ACCESS_COOKIE_PATH));
   res.clearCookie(REFRESH_COOKIE, cookieOptions(LEGACY_REFRESH_COOKIE_PATH));
+  const refreshTokenTtl =
+    user.role === 'customer'
+      ? env.REFRESH_TOKEN_TTL
+      : env.ADMIN_REFRESH_TOKEN_TTL;
   const payload = { sub: user._id.toString(), ver: user.tokenVersion };
   const accessToken = jwt.sign(
     { ...payload, typ: 'access' },
@@ -69,7 +76,7 @@ export function setAuthCookies(res: Response, user: IUser): void {
   const refreshToken = jwt.sign(
     { ...payload, typ: 'refresh' },
     env.JWT_REFRESH_SECRET,
-    { expiresIn: env.REFRESH_TOKEN_TTL as SignOptions['expiresIn'] },
+    { expiresIn: refreshTokenTtl as SignOptions['expiresIn'] },
   );
 
   res.cookie(ACCESS_COOKIE, accessToken, {
@@ -78,7 +85,7 @@ export function setAuthCookies(res: Response, user: IUser): void {
   });
   res.cookie(REFRESH_COOKIE, refreshToken, {
     ...cookieOptions(REFRESH_COOKIE_PATH),
-    maxAge: durationToMs(env.REFRESH_TOKEN_TTL),
+    maxAge: durationToMs(refreshTokenTtl),
   });
 }
 
@@ -101,16 +108,17 @@ export async function registerUser(input: {
     passwordHash,
     role: 'customer',
   });
-  try {
-    await issueEmailVerification(user);
-  } catch (error) {
-    if (
-      !(error instanceof AppError) ||
-      !['EMAIL_NOT_CONFIGURED', 'EMAIL_DELIVERY_FAILED'].includes(error.code)
-    ) {
-      throw error;
-    }
-  }
+  void issueEmailVerification(user).catch((error: unknown) => {
+    logger.error(
+      {
+        code:
+          error instanceof AppError
+            ? error.code
+            : 'EMAIL_VERIFICATION_ISSUE_FAILED',
+      },
+      'Customer email verification could not be issued after account creation',
+    );
+  });
   return user;
 }
 

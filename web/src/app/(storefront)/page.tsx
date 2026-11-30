@@ -5,8 +5,14 @@ import {
   ArrowRight,
   Check,
   ClipboardCheck,
+  Coffee,
+  Layers,
   PackageCheck,
+  Palette,
   PencilRuler,
+  Shirt,
+  ShoppingBag,
+  Smartphone,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -15,6 +21,7 @@ import {
   ProductCard,
   ProductGrid,
 } from '@/components/catalog/CatalogComponents';
+import { HomeCategoryCarousel } from '@/components/home/HomeCategoryCarousel';
 import {
   getPublicCatalog,
   getPublicFaqs,
@@ -35,6 +42,14 @@ const HOME_RAIL_PRODUCT_LIMIT = 4;
 const THEME_PREVIEW_LIMIT = 1;
 const CATEGORY_PRODUCT_LIMIT = 48;
 const categoryImageSelectionSeed = Math.random();
+const CUSTOM_PRINT_OPTIONS = [
+  { label: 'T-shirts', Icon: Shirt },
+  { label: 'Mugs', Icon: Coffee },
+  { label: 'Tote bags', Icon: ShoppingBag },
+  { label: 'Phone cases', Icon: Smartphone },
+  { label: 'Paint-it-yourself canvas', Icon: Palette },
+  { label: 'Textured filament-mesh canvas', Icon: Layers },
+];
 
 const homeTitle = 'Custom 3D Prints & Retro Dopamine Décor';
 const homeDescription =
@@ -243,35 +258,7 @@ export default async function HomePage() {
               All categories <ArrowRight aria-hidden="true" size={16} />
             </Link>
           </div>
-          <div className="home-rail home-rail--categories">
-            {featuredCategories.map(({ category, product }) => (
-              <Link
-                className="product-line-card home-category-product-card"
-                href={`/category/${encodeURIComponent(category.slug)}`}
-                key={category._id}
-              >
-                <div className="home-category-product-card__image">
-                  <Image
-                    src={
-                      product.primaryImage.variants.large ||
-                      product.primaryImage.url
-                    }
-                    alt={getProductImageAlt(
-                      product.title,
-                      product.primaryImage.alt,
-                    )}
-                    fill
-                    sizes="(max-width: 767px) 44vw, (max-width: 1023px) 31vw, 23vw"
-                  />
-                </div>
-                <h3>{category.name}</h3>
-                {category.description ? <p>{category.description}</p> : null}
-                <span className="text-link">
-                  Explore 3D prints <ArrowRight aria-hidden="true" size={16} />
-                </span>
-              </Link>
-            ))}
-          </div>
+          <HomeCategoryCarousel categories={featuredCategories} />
         </section>
       ) : null}
 
@@ -368,39 +355,31 @@ export default async function HomePage() {
           <span className="eyebrow">Beyond our 3D collection</span>
           <h2>Custom prints, made to match your idea</h2>
           <p>
-            We also take custom requests for printed T-shirts, mugs, tote bags,
-            phone cases, and two kinds of canvas: paint-it-yourself designs and
-            dimensional artwork built from layered filament mesh. These are made
-            to order by request rather than kept as standard shop items.
+            From printed apparel to original canvas work, choose a format and
+            tell us your idea. We&apos;ll review your request and share
+            availability, a quote, and next steps before anything is made.
           </p>
-          <p>
-            Choose a theme such as Autumn, Halloween, Christmas, or Anime—or
-            bring us your own. Tell us what you have in mind and we&apos;ll
-            review the design, then reply with availability, a quote, and next
-            steps before anything is made.
-          </p>
+          <Link
+            className="button button--primary button--lg"
+            href="/custom-3d-request"
+          >
+            Explore custom options <ArrowRight size={17} aria-hidden="true" />
+          </Link>
         </div>
-        <ul
-          className="custom-print-callout__items"
-          aria-label="Custom print options"
-        >
-          {[
-            'T-shirts',
-            'Mugs',
-            'Tote bags',
-            'Phone cases',
-            'Paint-it-yourself canvas',
-            'Textured filament-mesh canvas',
-          ].map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-        <Link
-          className="button button--primary button--lg"
-          href="/custom-3d-request"
-        >
-          Explore custom options <ArrowRight size={17} aria-hidden="true" />
-        </Link>
+        <div className="custom-print-callout__formats">
+          <span className="eyebrow">Custom formats</span>
+          <ul
+            className="custom-print-callout__items"
+            aria-label="Custom print options"
+          >
+            {CUSTOM_PRINT_OPTIONS.map(({ label, Icon }) => (
+              <li key={label}>
+                <Icon aria-hidden="true" size={17} />
+                <span>{label}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </section>
 
       {allResult.unavailable ? (

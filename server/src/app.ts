@@ -67,9 +67,10 @@ app.use(cookieParser(env.COOKIE_SECRET));
 app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 100,
+    limit: 600,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    skip: (req) => req.path === '/api/auth/csrf',
   }),
 );
 app.use(

@@ -5,6 +5,10 @@ import {
   type ProductOptionKey,
   type ProductType,
 } from '../constants/product';
+import {
+  findProductOptionGroup,
+  normalizeProductOptionGroups,
+} from '../utils/productOptions';
 
 export interface SelectedProductOption {
   key: string;
@@ -39,25 +43,23 @@ export function calculateUnitPrice(
 ): UnitPriceCalculation {
   validateQuantity(product, quantity);
 
+  const optionGroups = normalizeProductOptionGroups(product.optionGroups);
   const selectedByKey = new Map<string, string>();
   for (const option of selectedOptions) {
-    if (selectedByKey.has(option.key)) {
+    const group = findProductOptionGroup(optionGroups, option.key);
+    if (!group) {
+      throw invalidSelection(`Unknown option "${option.key}"`);
+    }
+    if (selectedByKey.has(group.key)) {
       throw invalidSelection(
-        `Option "${option.key}" was selected more than once`,
+        `Option "${group.key}" was selected more than once`,
       );
     }
-    selectedByKey.set(option.key, option.value);
-  }
-
-  const knownKeys = new Set(product.optionGroups.map(({ key }) => key));
-  for (const key of selectedByKey.keys()) {
-    if (!knownKeys.has(key)) {
-      throw invalidSelection(`Unknown option "${key}"`);
-    }
+    selectedByKey.set(group.key, option.value);
   }
 
   let optionModifiersMinor = 0;
-  for (const group of product.optionGroups) {
+  for (const group of optionGroups) {
     const selectedValue = selectedByKey.get(group.key);
     if (!selectedValue) {
       if (group.required) {

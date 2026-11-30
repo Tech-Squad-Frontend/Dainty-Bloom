@@ -26,6 +26,7 @@ import type {
   AdminSearchResult,
   AuthResponse,
   AuthUser,
+  Permission,
   AuthCredentials,
   ProfileUpdateInput,
   CartSummary,
@@ -73,6 +74,20 @@ export class ApiError extends Error {
     this.details = details;
     this.status = status;
   }
+}
+
+export function isTransientApiError(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    (error.status === 0 || error.status === 408 || error.status >= 500)
+  );
+}
+
+export function shouldRetryApiQuery(
+  failureCount: number,
+  error: unknown,
+): boolean {
+  return failureCount < 2 && isTransientApiError(error);
 }
 
 function unwrapObject<T>(value: unknown, key: string): T {
@@ -403,38 +418,78 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 let refreshInFlight: Promise<void> | null = null;
+
 let csrfToken: string | null = null;
 let csrfTokenRequest: Promise<string> | null = null;
+let csrfTokenGeneration = 0;
 
 async function getCsrfToken(): Promise<string> {
   if (csrfToken) return csrfToken;
   if (csrfTokenRequest) return csrfTokenRequest;
-  csrfTokenRequest = fetch('/api/auth/csrf', {
-    method: 'GET',
-    credentials: 'include',
-  })
-    .then(async (response) => {
-      if (!response.ok)
-        throw new ApiError(
-          'CSRF setup failed',
-          'CSRF_FAILED',
-          null,
-          response.status,
-        );
-      const envelope = (await response.json()) as {
-        success?: boolean;
-        data?: { csrfToken?: string };
-      };
-      const token = envelope.data?.csrfToken;
-      if (!token)
-        throw new ApiError('CSRF setup failed', 'CSRF_FAILED', null, 200);
-      csrfToken = token;
-      return token;
-    })
-    .finally(() => {
-      csrfTokenRequest = null;
-    });
-  return csrfTokenRequest;
+
+  const generation = csrfTokenGeneration;
+  const tokenRequest = (async () => {
+    let response: Response;
+    try {
+      response = await fetch('/api/auth/csrf', {
+        method: 'GET',
+        credentials: 'include',
+      });
+    } catch {
+      throw new ApiError(
+        'The API could not be reached.',
+        'NETWORK_ERROR',
+        null,
+        0,
+      );
+    }
+    if (!response.ok) throw await toApiError(response);
+    const envelope = (await response.json()) as {
+      success?: boolean;
+      data?: { csrfToken?: string };
+    };
+    const token = envelope.data?.csrfToken;
+    if (!token)
+      throw new ApiError('CSRF setup failed', 'CSRF_FAILED', null, 200);
+    return token;
+  })();
+  csrfTokenRequest = tokenRequest;
+  try {
+    const token = await tokenRequest;
+    if (generation !== csrfTokenGeneration) return getCsrfToken();
+    if (csrfTokenRequest === tokenRequest) csrfToken = token;
+    return token;
+  } finally {
+    if (csrfTokenRequest === tokenRequest) csrfTokenRequest = null;
+  }
+}
+
+function invalidateCsrfToken(tokenUsed: string): void {
+  if (csrfToken !== tokenUsed) return;
+  csrfToken = null;
+  csrfTokenGeneration += 1;
+  csrfTokenRequest = null;
+}
+
+function clearCsrfToken(): void {
+  csrfToken = null;
+  csrfTokenGeneration += 1;
+  csrfTokenRequest = null;
+}
+
+function dispatchAuthLoggedOut(): void {
+  clearCsrfToken();
+  window.dispatchEvent(new Event('auth:logged-out'));
+}
+
+function dispatchAuthLoggedOutForMfaReauthentication(error: ApiError): void {
+  if (
+    error.status === 403 &&
+    (error.code === 'MFA_VERIFICATION_REQUIRED' ||
+      error.code === 'RECENT_MFA_REQUIRED')
+  ) {
+    dispatchAuthLoggedOut();
+  }
 }
 
 function isFormData(value: unknown): value is FormData {
@@ -453,11 +508,16 @@ function serializeBody(body: unknown): BodyInit | undefined {
 
 function refreshSession(): Promise<void> {
   if (!refreshInFlight) {
-    refreshInFlight = request<{ message: string }>(
-      '/auth/refresh',
-      { method: 'POST' },
-      false,
-    )
+    const performRefresh = () =>
+      request<{ message: string }>('/auth/refresh', { method: 'POST' }, false);
+    const refresh =
+      typeof navigator !== 'undefined' && navigator.locks
+        ? navigator.locks.request(
+            'dainty-bloom-session-refresh',
+            performRefresh,
+          )
+        : performRefresh();
+    refreshInFlight = refresh
       .then(() => undefined)
       .finally(() => {
         refreshInFlight = null;
@@ -510,16 +570,19 @@ async function request<T>(
   path: string,
   options: RequestOptions,
   retryAuth: boolean,
+  retryCsrf = true,
+  serializedBody: BodyInit | undefined = serializeBody(options.body),
 ): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase();
   const headers = new Headers(options.headers);
   const multipartBody = isFormData(options.body);
+  let csrfTokenUsed: string | null = null;
   if (options.body !== undefined && !multipartBody)
     headers.set('Content-Type', 'application/json');
   if (MUTATING_METHODS.has(method)) {
     headers.set('X-Requested-With', 'dainty-bloom');
-    const token = await getCsrfToken();
-    headers.set('X-CSRF-Token', token);
+    csrfTokenUsed = await getCsrfToken();
+    headers.set('X-CSRF-Token', csrfTokenUsed);
   }
 
   let response: Response;
@@ -528,7 +591,7 @@ async function request<T>(
       ...options,
       method,
       headers,
-      body: serializeBody(options.body),
+      body: serializedBody,
       credentials: 'include',
     });
   } catch {
@@ -549,22 +612,45 @@ async function request<T>(
   if (canRefreshRequest) {
     try {
       await refreshSession();
-    } catch {
-      window.dispatchEvent(new Event('auth:logged-out'));
-      throw await toApiError(response);
+    } catch (refreshError) {
+      if (refreshError instanceof ApiError && refreshError.status === 401) {
+        dispatchAuthLoggedOut();
+        throw await toApiError(response);
+      }
+      throw refreshError;
     }
     if (!SAFE_METHODS.has(method)) throw await toApiError(response);
     try {
       return await request<T>(path, options, false);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        window.dispatchEvent(new Event('auth:logged-out'));
+        dispatchAuthLoggedOut();
       }
       throw error;
     }
   }
 
-  if (!response.ok) throw await toApiError(response);
+  if (
+    retryCsrf &&
+    csrfTokenUsed &&
+    MUTATING_METHODS.has(method) &&
+    response.status === 403
+  ) {
+    const error = await toApiError(response);
+    dispatchAuthLoggedOutForMfaReauthentication(error);
+    if (error.code === 'CSRF_TOKEN_INVALID') {
+      invalidateCsrfToken(csrfTokenUsed);
+      await getCsrfToken();
+      return request<T>(path, options, retryAuth, false, serializedBody);
+    }
+    throw error;
+  }
+
+  if (!response.ok) {
+    const error = await toApiError(response);
+    dispatchAuthLoggedOutForMfaReauthentication(error);
+    throw error;
+  }
 
   let payload: unknown;
   try {
@@ -872,6 +958,7 @@ export const api = {
     body.set('token', input.token);
     body.set('type', 'custom_3d_request');
     body.set('website', input.website ?? '');
+    if (input.submissionId) body.set('submissionId', input.submissionId);
     body.set('requestDetails', JSON.stringify(input.requestDetails));
     body.set('imagePurpose', input.imagePurpose);
     if (input.referenceImage) body.set('referenceImage', input.referenceImage);
@@ -924,10 +1011,22 @@ export const api = {
     apiRequest<{
       recoveryCodes: string[];
       user: AuthUser;
+      permissions?: Permission[];
     }>('/auth/mfa/enroll/confirm', {
       method: 'POST',
       body: { challengeId, code },
       retryAuth: false,
+    }),
+  rotateMfaRecoveryCodes: () =>
+    apiRequest<{
+      recoveryCodes: string[];
+      user: AuthUser;
+      permissions: Permission[];
+    }>('/auth/mfa/recovery-codes/rotate', { method: 'POST', body: {} }),
+  acknowledgeMfaRecoveryCodes: () =>
+    apiRequest<AuthResponse>('/auth/mfa/recovery-codes/acknowledge', {
+      method: 'POST',
+      body: {},
     }),
   disableMfa: (code: string) =>
     apiRequest<{ message: string }>('/auth/mfa/disable', {
@@ -1343,8 +1442,13 @@ export const api = {
       body: input,
       retryAuth: false,
     }),
-  logout: () =>
-    apiRequest<{ message: string }>('/auth/logout', { method: 'POST' }),
+  logout: async () => {
+    const result = await apiRequest<{ message: string }>('/auth/logout', {
+      method: 'POST',
+    });
+    clearCsrfToken();
+    return result;
+  },
   forgotPassword: (email: string) =>
     apiRequest<{ message: string }>('/auth/forgot-password', {
       method: 'POST',

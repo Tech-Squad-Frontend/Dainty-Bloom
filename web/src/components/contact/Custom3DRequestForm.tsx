@@ -160,10 +160,10 @@ function safeErrorMessage(error: ApiError): string {
     return 'There have been too many attempts. Please wait a little while before trying again.';
   }
   if (error.code === 'MESSAGE_TOKEN_INVALID') {
-    return 'The form security check expired. We refreshed it; please submit your request again.';
+    return 'The form could not be submitted. Please try again.';
   }
   if (error.code === 'NETWORK_ERROR') {
-    return 'We could not confirm whether your request was received. Please contact us before resubmitting to avoid a duplicate.';
+    return 'We could not confirm whether your request was received. You can retry the unchanged request; it will not create a duplicate.';
   }
   if (error.code === 'FILE_TOO_LARGE') {
     return 'The image exceeds the allowed file size. Choose a smaller image and try again.';
@@ -172,16 +172,6 @@ function safeErrorMessage(error: ApiError): string {
     return 'The image could not be accepted. Choose a valid JPEG, PNG, or WebP image.';
   }
   return 'Your request could not be submitted right now. Please review the form and try again.';
-}
-
-function safeTokenErrorMessage(error: unknown): string {
-  if (error instanceof ApiError && error.code === 'RATE_LIMITED') {
-    return 'The secure form has reached its request limit. Please wait before preparing it again.';
-  }
-  if (error instanceof ApiError && error.code === 'NETWORK_ERROR') {
-    return 'The message service could not be reached. Check your connection and prepare the form again.';
-  }
-  return 'The secure form could not be prepared. Please try again.';
 }
 
 async function getUsableToken(
@@ -221,9 +211,12 @@ export function CustomProductRequestForm({
   const { user, isLoading: authLoading } = useAuth();
   const [messageToken, setMessageToken] = useState<MessageToken | null>(null);
   const [tokenLoading, setTokenLoading] = useState(true);
-  const [tokenError, setTokenError] = useState('');
   const [submitError, setSubmitError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [submission, setSubmission] = useState<{
+    fingerprint: string;
+    id: string;
+  } | null>(null);
   const [referenceImage, setReferenceImage] = useState<File | null>(null);
   const [imageError, setImageError] = useState('');
   const [imageInputVersion, setImageInputVersion] = useState(0);
@@ -269,14 +262,12 @@ export function CustomProductRequestForm({
 
   const loadToken = useCallback(async (forceRefresh = false) => {
     setTokenLoading(true);
-    setTokenError('');
     try {
       const nextToken = await api.messageToken(forceRefresh);
       setMessageToken(nextToken);
       return nextToken;
-    } catch (error) {
+    } catch {
       setMessageToken(null);
-      setTokenError(safeTokenErrorMessage(error));
       return null;
     } finally {
       setTokenLoading(false);
@@ -291,12 +282,11 @@ export function CustomProductRequestForm({
       .then((nextToken) => {
         if (!active) return;
         setMessageToken(nextToken);
-        setTokenError('');
         setTokenLoading(false);
       })
-      .catch((error: unknown) => {
+      .catch(() => {
         if (!active) return;
-        setTokenError(safeTokenErrorMessage(error));
+        setMessageToken(null);
         setTokenLoading(false);
       });
     return () => {
@@ -346,13 +336,12 @@ export function CustomProductRequestForm({
       return;
     }
     if (tokenLoading) {
-      setSubmitError(
-        'The secure form is still loading. Please try again shortly.',
-      );
+      setSubmitError('The form is still loading. Please try again shortly.');
       return;
     }
     const token = await getUsableToken(messageToken, loadToken);
     if (!token) {
+      setSubmitError('The form is temporarily unavailable. Please try again.');
       return;
     }
 
@@ -378,12 +367,43 @@ export function CustomProductRequestForm({
       ...(values.quantity ? { quantity: Number(values.quantity) } : {}),
       ...(values.neededByDate ? { neededByDate: values.neededByDate } : {}),
     };
+    const fingerprint = JSON.stringify([
+      user.id,
+      user.name,
+      user.email,
+      values.productType,
+      values.otherProductType.trim(),
+      values.productName.trim(),
+      descriptionText,
+      values.phone.trim(),
+      values.approximateSize.trim(),
+      values.preferredColour.trim(),
+      values.preferredMaterial.trim(),
+      values.budget.trim(),
+      values.quantity,
+      values.neededByDate,
+      values.imagePurpose,
+      referenceImage
+        ? [
+            referenceImage.name,
+            referenceImage.size,
+            referenceImage.lastModified,
+            referenceImage.type,
+          ]
+        : null,
+    ]);
+    const submissionId =
+      submission?.fingerprint === fingerprint
+        ? submission.id
+        : crypto.randomUUID();
+    setSubmission({ fingerprint, id: submissionId });
     const input: CustomProductRequestInput = {
       name: user.name,
       email: user.email,
       subject: `Custom product request: ${values.productName.trim()}`,
       message: descriptionText,
       token,
+      submissionId,
       website: '',
       requestDetails: details,
       imagePurpose: values.imagePurpose,
@@ -395,6 +415,7 @@ export function CustomProductRequestForm({
       setSuccessMessage(
         'Your request has been received. We’ll review it and get back to you about availability, pricing, feasibility, and next steps.',
       );
+      setSubmission(null);
       reset();
       setReferenceImage(null);
       setImageInputVersion((version) => version + 1);
@@ -464,20 +485,6 @@ export function CustomProductRequestForm({
           <p>{submitError}</p>
         </div>
       ) : null}
-      {tokenError ? (
-        <div className="commerce-alert commerce-alert--error" role="alert">
-          <p>{tokenError}</p>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => void loadToken()}
-          >
-            Prepare form
-          </Button>
-        </div>
-      ) : null}
-
       <form
         className="contact-form custom-3d-form"
         onSubmit={(event) => void submit(event)}
@@ -496,169 +503,277 @@ export function CustomProductRequestForm({
           />
         </div>
 
-        <section className="custom-3d-form__section" aria-labelledby="custom-request-contact-title">
+        <section
+          className="custom-3d-form__section"
+          aria-labelledby="custom-request-contact-title"
+        >
           <div className="custom-3d-form__section-heading">
-            <span>01</span><div><h3 id="custom-request-contact-title">Your contact details</h3><p>We’ll use these to reply about your request.</p></div>
+            <span>01</span>
+            <div>
+              <h3 id="custom-request-contact-title">Your contact details</h3>
+              <p>We’ll use these to reply about your request.</p>
+            </div>
           </div>
           <div className="custom-3d-form__contact">
-            <Input label="Name (required)" autoComplete="name" maxLength={120} required readOnly error={errors.name?.message} {...register('name')} />
-            <Input label="Email address (required)" type="email" autoComplete="email" maxLength={254} required readOnly error={errors.email?.message} {...register('email')} />
+            <Input
+              label="Name (required)"
+              autoComplete="name"
+              maxLength={120}
+              required
+              readOnly
+              error={errors.name?.message}
+              {...register('name')}
+            />
+            <Input
+              label="Email address (required)"
+              type="email"
+              autoComplete="email"
+              maxLength={254}
+              required
+              readOnly
+              error={errors.email?.message}
+              {...register('email')}
+            />
           </div>
         </section>
 
-        <section className="custom-3d-form__section" aria-labelledby="custom-request-idea-title">
+        <section
+          className="custom-3d-form__section"
+          aria-labelledby="custom-request-idea-title"
+        >
           <div className="custom-3d-form__section-heading">
-            <span>02</span><div><h3 id="custom-request-idea-title">Your product idea</h3><p>Choose an item, give it a short name, and tell us the details.</p></div>
+            <span>02</span>
+            <div>
+              <h3 id="custom-request-idea-title">Your product idea</h3>
+              <p>
+                Choose an item, give it a short name, and tell us the details.
+              </p>
+            </div>
           </div>
-          <Select label="What would you like made? (required)" required error={errors.productType?.message} {...register('productType')}>
+          <Select
+            label="What would you like made? (required)"
+            required
+            error={errors.productType?.message}
+            {...register('productType')}
+          >
             <option value="">Choose a product type</option>
-            <option value="Custom 3D print or figurine">Custom 3D print or figurine</option>
+            <option value="Custom 3D print or figurine">
+              Custom 3D print or figurine
+            </option>
             <option value="T-shirt print">Printed T-shirt</option>
             <option value="Mug or drinkware">Printed mug or drinkware</option>
             <option value="Tote bag print">Printed tote bag</option>
             <option value="Phone case">Printed phone case</option>
-            <option value="Paint-it-yourself canvas or custom artwork">Paint-it-yourself canvas</option>
-            <option value="Textured filament-mesh canvas artwork">Dimensional filament-mesh canvas</option>
-            <option value="Other custom print design">Another custom print design</option>
-            <option value="Other personalised or custom product">Other personalised product</option>
+            <option value="Paint-it-yourself canvas or custom artwork">
+              Paint-it-yourself canvas
+            </option>
+            <option value="Textured filament-mesh canvas artwork">
+              Dimensional filament-mesh canvas
+            </option>
+            <option value="Other custom print design">
+              Another custom print design
+            </option>
+            <option value="Other personalised or custom product">
+              Other personalised product
+            </option>
             <option value="Other">Something else</option>
           </Select>
-          {productType === 'Other' ? <Input label="What kind of product? (required)" maxLength={120} required error={errors.otherProductType?.message} {...register('otherProductType')} /> : null}
-          <Input label="Request name (required)" hint="A short label, for example “Autumn tote bag” or “Custom anime mug”." maxLength={160} required error={errors.productName?.message} {...register('productName')} />
+          {productType === 'Other' ? (
+            <Input
+              label="What kind of product? (required)"
+              maxLength={120}
+              required
+              error={errors.otherProductType?.message}
+              {...register('otherProductType')}
+            />
+          ) : null}
+          <Input
+            label="Request name (required)"
+            hint="A short label, for example “Autumn tote bag” or “Custom anime mug”."
+            maxLength={160}
+            required
+            error={errors.productName?.message}
+            {...register('productName')}
+          />
           <div className="custom-3d-form__description">
-            <Textarea id="custom-3d-description" label="Describe your idea (required)" required maxLength={2000} rows={5} error={errors.description?.message} aria-describedby={errors.description ? 'custom-3d-description-hint custom-3d-description-count custom-3d-description-error' : 'custom-3d-description-hint custom-3d-description-count'} {...register('description')} />
-            <p id="custom-3d-description-hint" className="field-hint">Include the theme (for example Autumn, Halloween, Christmas, Anime, or your own), colours, text, and any design details. For canvases, say whether you want a paint-it-yourself design or dimensional filament-mesh artwork. A finished design is not required.</p>
-            <p id="custom-3d-description-count" className="custom-3d-form__count">{description.trim().length}/2,000 characters (minimum 20)</p>
+            <Textarea
+              id="custom-3d-description"
+              label="Describe your idea (required)"
+              required
+              maxLength={2000}
+              rows={5}
+              error={errors.description?.message}
+              aria-describedby={
+                errors.description
+                  ? 'custom-3d-description-hint custom-3d-description-count custom-3d-description-error'
+                  : 'custom-3d-description-hint custom-3d-description-count'
+              }
+              {...register('description')}
+            />
+            <p id="custom-3d-description-hint" className="field-hint">
+              Include the theme (for example Autumn, Halloween, Christmas,
+              Anime, or your own), colours, text, and any design details. For
+              canvases, say whether you want a paint-it-yourself design or
+              dimensional filament-mesh artwork. A finished design is not
+              required.
+            </p>
+            <p
+              id="custom-3d-description-count"
+              className="custom-3d-form__count"
+            >
+              {description.trim().length}/2,000 characters (minimum 20)
+            </p>
           </div>
         </section>
 
         <details className="custom-3d-form__optional">
-          <summary><span><strong>Add preferences (optional)</strong><small>Size, colour, material, quantity, budget, or deadline</small></span><span aria-hidden="true">+</span></summary>
+          <summary>
+            <span>
+              <strong>Add preferences (optional)</strong>
+              <small>
+                Size, colour, material, quantity, budget, or deadline
+              </small>
+            </span>
+            <span aria-hidden="true">+</span>
+          </summary>
           <div className="custom-3d-form__details">
-          <Input
-            label="Desired size or dimensions"
-            maxLength={200}
-            hint="Optional — include units such as cm or inches, or explain what size you have in mind."
-            error={errors.approximateSize?.message}
-            {...register('approximateSize')}
-          />
-          <Input
-            label="Preferred colour"
-            maxLength={120}
-            error={errors.preferredColour?.message}
-            {...register('preferredColour')}
-          />
-          <Input
-            label="Preferred material"
-            maxLength={120}
-            error={errors.preferredMaterial?.message}
-            {...register('preferredMaterial')}
-          />
-          <Input
-            label="Budget range (optional)"
-            maxLength={120}
-            hint="If you have a budget in mind, include the amount and currency."
-            error={errors.budget?.message}
-            {...register('budget')}
-          />
-          <Input
-            label="Quantity"
-            type="number"
-            min={1}
-            step={1}
-            inputMode="numeric"
-            error={errors.quantity?.message}
-            {...register('quantity')}
-          />
-          <Input
-            label="Preferred deadline"
-            type="date"
-            error={errors.neededByDate?.message}
-            {...register('neededByDate')}
-          />
-          <Input label="Phone or preferred contact number" type="tel" autoComplete="tel" maxLength={40} error={errors.phone?.message} {...register('phone')} />
+            <Input
+              label="Desired size or dimensions"
+              maxLength={200}
+              hint="Optional — include units such as cm or inches, or explain what size you have in mind."
+              error={errors.approximateSize?.message}
+              {...register('approximateSize')}
+            />
+            <Input
+              label="Preferred colour"
+              maxLength={120}
+              error={errors.preferredColour?.message}
+              {...register('preferredColour')}
+            />
+            <Input
+              label="Preferred material"
+              maxLength={120}
+              error={errors.preferredMaterial?.message}
+              {...register('preferredMaterial')}
+            />
+            <Input
+              label="Budget range (optional)"
+              maxLength={120}
+              hint="If you have a budget in mind, include the amount and currency."
+              error={errors.budget?.message}
+              {...register('budget')}
+            />
+            <Input
+              label="Quantity"
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              error={errors.quantity?.message}
+              {...register('quantity')}
+            />
+            <Input
+              label="Preferred deadline"
+              type="date"
+              error={errors.neededByDate?.message}
+              {...register('neededByDate')}
+            />
+            <Input
+              label="Phone or preferred contact number"
+              type="tel"
+              autoComplete="tel"
+              maxLength={40}
+              error={errors.phone?.message}
+              {...register('phone')}
+            />
           </div>
         </details>
 
-        <section className="custom-3d-form__section" aria-labelledby="custom-request-image-title">
+        <section
+          className="custom-3d-form__section"
+          aria-labelledby="custom-request-image-title"
+        >
           <div className="custom-3d-form__section-heading">
-            <span>03</span><div><h3 id="custom-request-image-title">Add a design or reference</h3><p>Optional. You can also describe your idea without an image.</p></div>
+            <span>03</span>
+            <div>
+              <h3 id="custom-request-image-title">Add a design or reference</h3>
+              <p>Optional. You can also describe your idea without an image.</p>
+            </div>
           </div>
           <div className="custom-3d-form__upload">
-          <Select
-            label="How should we use your image?"
-            error={errors.imagePurpose?.message}
-            hint="Choose “No image” if you’ll describe your idea without an upload."
-            {...register('imagePurpose', {
-              onChange: () => clearErrors('imagePurpose'),
-            })}
-          >
-            <option value="no_image">No image — I’ll describe my idea</option>
-            <option value="my_design">
-              This is my design — please use it for my custom product.
-            </option>
-            <option value="reference">
-              This is a reference image — use it for inspiration, but I want
-              something unique.
-            </option>
-            <option value="example">
-              This image is just an example; I’ll explain what I want in my
-              message.
-            </option>
-          </Select>
-          <Input
-            key={imageInputVersion}
-            label="Design or reference image (optional)"
-            type="file"
-            accept={IMAGE_ACCEPT}
-            hint={
-              maxUploadBytes === null
-                ? 'JPEG, PNG, or WebP. The server checks the configured size limit.'
-                : `JPEG, PNG, or WebP. Maximum size: ${formatFileLimit(maxUploadBytes)}.`
-            }
-            error={imageError}
-            onChange={(event) => selectImage(event.currentTarget.files?.[0])}
-          />
-          {referenceImage ? (
-            <div className="custom-3d-form__selected-file">
-              <span>{referenceImage.name}</span>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setReferenceImage(null);
-                  setImageError('');
-                  setValue('imagePurpose', 'no_image', {
-                    shouldDirty: true,
-                    shouldValidate: true,
-                  });
-                  setImageInputVersion((version) => version + 1);
-                }}
-              >
-                Remove image
-              </Button>
-            </div>
-          ) : null}
-          <p className="field-hint">
-            Upload your own design or an image for inspiration. The selected
-            file is checked again by the server; its filename and
-            browser-reported type are not used as proof of image content.
-          </p>
+            <Select
+              label="How should we use your image?"
+              error={errors.imagePurpose?.message}
+              hint="Choose “No image” if you’ll describe your idea without an upload."
+              {...register('imagePurpose', {
+                onChange: () => clearErrors('imagePurpose'),
+              })}
+            >
+              <option value="no_image">No image — I’ll describe my idea</option>
+              <option value="my_design">
+                This is my design — please use it for my custom product.
+              </option>
+              <option value="reference">
+                This is a reference image — use it for inspiration, but I want
+                something unique.
+              </option>
+              <option value="example">
+                This image is just an example; I’ll explain what I want in my
+                message.
+              </option>
+            </Select>
+            <Input
+              key={imageInputVersion}
+              label="Design or reference image (optional)"
+              type="file"
+              accept={IMAGE_ACCEPT}
+              hint={
+                maxUploadBytes === null
+                  ? 'JPEG, PNG, or WebP. The server checks the configured size limit.'
+                  : `JPEG, PNG, or WebP. Maximum size: ${formatFileLimit(maxUploadBytes)}.`
+              }
+              error={imageError}
+              onChange={(event) => selectImage(event.currentTarget.files?.[0])}
+            />
+            {referenceImage ? (
+              <div className="custom-3d-form__selected-file">
+                <span>{referenceImage.name}</span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setReferenceImage(null);
+                    setImageError('');
+                    setValue('imagePurpose', 'no_image', {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    });
+                    setImageInputVersion((version) => version + 1);
+                  }}
+                >
+                  Remove image
+                </Button>
+              </div>
+            ) : null}
+            <p className="field-hint">
+              Upload your own design or an image for inspiration. The selected
+              file is checked again by the server; its filename and
+              browser-reported type are not used as proof of image content.
+            </p>
           </div>
         </section>
 
         <Button
           type="submit"
-          loading={isSubmitting}
-          disabled={tokenLoading || !messageToken}
+          loading={isSubmitting || tokenLoading}
+          disabled={tokenLoading}
         >
-          {tokenLoading
-            ? 'Preparing secure form…'
-            : 'Send custom product request'}
+          Send custom product request
         </Button>
         <p className="contact-form__privacy">
-          Do not include payment card details or passwords.
+          Do not enter payment details, passwords, or other sensitive private
+          information in this form.
         </p>
       </form>
     </section>

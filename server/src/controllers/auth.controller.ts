@@ -32,14 +32,19 @@ import {
   beginMfaEnrollmentForChallenge,
   confirmMfaEnrollment,
   confirmMfaEnrollmentForChallenge,
+  acknowledgeMfaRecoveryCodes,
   disableMfa,
+  rotateMfaRecoveryCodes,
   verifyLoginMfaChallenge,
 } from '../services/mfa.service';
 import {
   requestEmailVerification,
   verifyEmailToken,
 } from '../services/emailVerification.service';
-import { createCsrfToken } from '../services/csrf.service';
+import {
+  createCsrfToken,
+  verifyCsrfToken,
+} from '../services/csrf.service';
 
 export const register: RequestHandler = asyncHandler(
   async (req, res): Promise<void> => {
@@ -187,16 +192,23 @@ export const resetPasswordHandler: RequestHandler = asyncHandler(
   },
 );
 
-export const csrfToken: RequestHandler = (_req, res): void => {
-  const token = createCsrfToken();
-  res.cookie('daintyCsrfToken', token, {
-    httpOnly: false,
-    secure: env.NODE_ENV === 'production' || env.COOKIE_SAMESITE === 'none',
-    sameSite: env.COOKIE_SAMESITE,
-    domain: env.COOKIE_DOMAIN,
-    path: '/api',
-    maxAge: 60 * 60 * 1000,
-  });
+export const csrfToken: RequestHandler = (req, res): void => {
+  const existingToken = req.cookies?.daintyCsrfToken as string | undefined;
+  const token =
+    existingToken && verifyCsrfToken(existingToken)
+      ? existingToken
+      : createCsrfToken();
+  res.set('Cache-Control', 'no-store, private');
+  if (token !== existingToken) {
+    res.cookie('daintyCsrfToken', token, {
+      httpOnly: false,
+      secure: env.NODE_ENV === 'production' || env.COOKIE_SAMESITE === 'none',
+      sameSite: env.COOKIE_SAMESITE,
+      domain: env.COOKIE_DOMAIN,
+      path: '/api',
+      maxAge: 60 * 60 * 1000,
+    });
+  }
   res.json({ success: true, data: { csrfToken: token } });
 };
 
@@ -251,12 +263,39 @@ export const confirmMfa: RequestHandler = asyncHandler(
       return;
     }
     const result = await confirmMfaEnrollment(getUser(req), body.code);
-    setAuthCookies(res, getUser(req));
+    setAuthCookies(res, result.user);
     res.json({
       success: true,
       data: {
         recoveryCodes: result.recoveryCodes,
-        user: toSafeUser(getUser(req)),
+        user: toSafeUser(result.user),
+      },
+    });
+  },
+);
+
+export const rotateRecoveryCodes: RequestHandler = asyncHandler(
+  async (req, res): Promise<void> => {
+    const result = await rotateMfaRecoveryCodes(getUser(req)._id.toString());
+    res.json({
+      success: true,
+      data: {
+        recoveryCodes: result.recoveryCodes,
+        user: toSafeUser(result.user),
+        permissions: ROLE_PERMISSIONS[result.user.role],
+      },
+    });
+  },
+);
+
+export const acknowledgeRecoveryCodes: RequestHandler = asyncHandler(
+  async (req, res): Promise<void> => {
+    const user = await acknowledgeMfaRecoveryCodes(getUser(req)._id.toString());
+    res.json({
+      success: true,
+      data: {
+        user: toSafeUser(user),
+        permissions: ROLE_PERMISSIONS[user.role],
       },
     });
   },

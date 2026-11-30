@@ -45,7 +45,6 @@ export function PaymentResultPage({
       ? api.customerOrder(orderNumber)
       : api.lookupOrder(orderNumber, email ?? ''),
     enabled: !cancelled && status.data?.status === 'paid' && Boolean(email),
-    retry: false,
   });
 
   useEffect(() => {

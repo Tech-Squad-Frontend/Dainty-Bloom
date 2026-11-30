@@ -84,6 +84,9 @@ describe('Authentication and authorization', () => {
     expect(response.status).toBe(201);
     expect(response.body.data.user.role).toBe('customer');
     expect(response.body.data.user.email).toBe('customer@example.com');
+    expect(response.body.data.user.mfaRecoveryAcknowledgementPending).toBe(
+      false,
+    );
     expect(response.body.data.permissions).toEqual(ROLE_PERMISSIONS.customer);
     expect(JSON.stringify(response.body)).not.toContain('passwordHash');
     expect(await User.countDocuments({ role: 'admin' })).toBe(0);
@@ -342,7 +345,7 @@ describe('Authentication and authorization', () => {
         $set: {
           role: 'admin',
           mfaEnabled: true,
-          recentMfaExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+          recentMfaExpiresAt: new Date(Date.now() - 10 * 60 * 1000),
         },
       },
     );
@@ -407,6 +410,91 @@ describe('Authentication and authorization', () => {
     expect(replay.status).toBe(401);
   });
 
+  it('blocks staff actions until recovery-code rotation and acknowledgement', async () => {
+    const user = await createUser({ role: 'admin' });
+    const firstLogin = await login(user.email, PASSWORD, 'admin');
+    const challengeId = firstLogin.body.data.challenge.id as string;
+    const enrollment = await request(app)
+      .post('/api/auth/mfa/enroll/start')
+      .set(CSRF_HEADER)
+      .send({ challengeId });
+    const secret = enrollment.body.data.secret as string;
+    const confirmed = await request(app)
+      .post('/api/auth/mfa/enroll/confirm')
+      .set(CSRF_HEADER)
+      .send({ challengeId, code: TOTP.generate({ secret }) });
+
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body.data.user.mfaRecoveryAcknowledgementPending).toBe(
+      true,
+    );
+    const me = await request(app)
+      .get('/api/auth/me')
+      .set('Cookie', accessCookie(confirmed));
+    expect(me.status).toBe(200);
+    expect(me.body.data.user.mfaRecoveryAcknowledgementPending).toBe(true);
+    const profileUpdate = await request(app)
+      .patch('/api/auth/me')
+      .set(CSRF_HEADER)
+      .set('Cookie', accessCookie(confirmed))
+      .send({ name: 'Updated Admin' });
+    expect(profileUpdate.status).toBe(403);
+    expect(profileUpdate.body.error.code).toBe('MFA_RECOVERY_ACK_REQUIRED');
+    const access = accessCookie(confirmed);
+    const denied = await request(app)
+      .get('/api/admin/ping')
+      .set('Cookie', access);
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe('MFA_RECOVERY_ACK_REQUIRED');
+
+    const beforeRotation = await User.findById(user._id).select(
+      '+mfaRecoveryCodes +mfaRecoveryCodes.codeHash',
+    );
+    const oldHashes = beforeRotation?.mfaRecoveryCodes.map(
+      (entry) => entry.codeHash,
+    );
+    const rotated = await request(app)
+      .post('/api/auth/mfa/recovery-codes/rotate')
+      .set(CSRF_HEADER)
+      .set('Cookie', access)
+      .send({});
+    expect(rotated.status).toBe(200);
+    expect(rotated.body.data.recoveryCodes).toHaveLength(10);
+    expect(rotated.body.data.user.mfaRecoveryAcknowledgementPending).toBe(true);
+    const afterRotation = await User.findById(user._id).select(
+      '+mfaRecoveryCodes +mfaRecoveryCodes.codeHash',
+    );
+    expect(
+      afterRotation?.mfaRecoveryCodes.map((entry) => entry.codeHash),
+    ).not.toEqual(oldHashes);
+
+    const oldCodeChallenge = await login(user.email, PASSWORD, 'admin');
+    const oldCodeRejected = await request(app)
+      .post('/api/auth/mfa/verify')
+      .set(CSRF_HEADER)
+      .send({
+        challengeId: oldCodeChallenge.body.data.challenge.id,
+        code: confirmed.body.data.recoveryCodes[0],
+      });
+    expect(oldCodeRejected.status).toBe(401);
+
+    const acknowledged = await request(app)
+      .post('/api/auth/mfa/recovery-codes/acknowledge')
+      .set(CSRF_HEADER)
+      .set('Cookie', access)
+      .send({});
+    expect(acknowledged.status).toBe(200);
+    expect(acknowledged.body.data.user.mfaRecoveryAcknowledgementPending).toBe(
+      false,
+    );
+    expect(
+      (await User.findById(user._id))?.mfaRecoveryAcknowledgementPending,
+    ).toBe(false);
+    expect(
+      (await request(app).get('/api/admin/ping').set('Cookie', access)).status,
+    ).toBe(200);
+  });
+
   it('rate-limits repeated incorrect MFA codes', async () => {
     const secret = 'JBSWY3DPEHPK3PXP';
     const user = await createUser({
@@ -467,7 +555,7 @@ describe('Authentication and authorization', () => {
       .set('Cookie', `daintyAccessToken=${recentToken}`)
       .send({ amountMinor: 100, reason: 'customer request' });
     expect(refund.status).toBe(403);
-    expect(refund.body.error.code).toBe('MFA_VERIFICATION_REQUIRED');
+    expect(refund.body.error.code).toBe('RECENT_MFA_REQUIRED');
   });
 
   it('verifies email tokens once and invalidates verification on email change', async () => {

@@ -1,5 +1,9 @@
 import { env } from '../../config/env';
-import { getStripeClient, logStripeError } from '../../config/stripe';
+import {
+  getStripeClient,
+  logStripeError,
+  STRIPE_CHECKOUT_REQUEST_OPTIONS,
+} from '../../config/stripe';
 import type { IOrder } from '../../models/Order';
 import { AppError } from '../../utils/AppError';
 import { STORE_CURRENCY } from '../../utils/currency';
@@ -130,6 +134,7 @@ export class StripePaymentProvider implements PaymentProvider {
                     },
                     {
                       idempotencyKey: `order:${order._id}:attempt:${attempt}:coupon`,
+                      ...STRIPE_CHECKOUT_REQUEST_OPTIONS,
                     },
                   )
                 ).id,
@@ -175,6 +180,7 @@ export class StripePaymentProvider implements PaymentProvider {
         },
         {
           idempotencyKey: `order:${order._id}:attempt:${attempt}:checkout`,
+          ...STRIPE_CHECKOUT_REQUEST_OPTIONS,
         },
       );
       createdSession = session;
@@ -221,7 +227,11 @@ export class StripePaymentProvider implements PaymentProvider {
     } catch (error) {
       if (createdSession) {
         try {
-          await stripe.checkout.sessions.expire(createdSession.id);
+          await stripe.checkout.sessions.expire(
+            createdSession.id,
+            {},
+            STRIPE_CHECKOUT_REQUEST_OPTIONS,
+          );
         } catch (expiryError) {
           logStripeError(
             expiryError,
@@ -272,7 +282,11 @@ export class StripePaymentProvider implements PaymentProvider {
 
   async expireCheckoutSession(sessionId: string): Promise<void> {
     try {
-      await getStripeClient().checkout.sessions.expire(sessionId);
+      await getStripeClient().checkout.sessions.expire(
+        sessionId,
+        {},
+        STRIPE_CHECKOUT_REQUEST_OPTIONS,
+      );
     } catch (error) {
       if (
         typeof error === 'object' &&

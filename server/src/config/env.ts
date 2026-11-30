@@ -29,6 +29,10 @@ export const envSchema = z
       .string()
       .regex(/^\d+[smhdw]$/)
       .default('7d'),
+    ADMIN_REFRESH_TOKEN_TTL: z
+      .string()
+      .regex(/^\d+[smhdw]$/)
+      .default('6h'),
     COOKIE_SECRET: z
       .string()
       .min(32, 'COOKIE_SECRET must be at least 32 characters'),

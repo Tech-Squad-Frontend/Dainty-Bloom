@@ -36,6 +36,7 @@ export interface IUser extends Document {
   emailVerificationTokenHash?: string;
   emailVerificationExpiresAt?: Date;
   mfaEnabled: boolean;
+  mfaRecoveryAcknowledgementPending: boolean;
   mfaSecretEncrypted?: string;
   mfaRecoveryCodes: Array<{
     codeHash: string;
@@ -98,6 +99,7 @@ const userSchema = new Schema<IUser>(
     emailVerificationTokenHash: { type: String, select: false },
     emailVerificationExpiresAt: { type: Date, select: false },
     mfaEnabled: { type: Boolean, default: false, index: true },
+    mfaRecoveryAcknowledgementPending: { type: Boolean, default: false },
     mfaSecretEncrypted: { type: String, select: false },
     mfaRecoveryCodes: {
       type: [

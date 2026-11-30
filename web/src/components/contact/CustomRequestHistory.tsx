@@ -7,6 +7,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { Button, ErrorState } from '@/components/ui';
+import { CustomRequestDetailsTable } from '@/components/contact/CustomRequestDetailsTable';
+import { CustomRequestConversationTable } from '@/components/contact/CustomRequestConversationTable';
 import { api, ApiError } from '@/lib/api/client';
 import type { CustomOfferSummary, CustomRequestStatus } from '@/lib/api/types';
 import { formatDate } from '@/lib/utils/formatDate';
@@ -29,6 +31,14 @@ const OFFER_STATUS_LABELS: Record<CustomOfferSummary['status'], string> = {
   cancelled: 'Cancelled',
 };
 
+const RESPONSE_LABELS = {
+  under_review: 'Under review',
+  accepted: 'Request accepted',
+  declined: 'Request declined',
+  offer_created: 'Private offer ready',
+  changes_requested: 'Changes requested',
+} as const;
+
 function offerPrice(minor: number, currency: string): string {
   return new Intl.NumberFormat('en-GB', {
     style: 'currency',
@@ -48,7 +58,6 @@ export function CustomRequestHistory() {
     queryKey: ['customer-custom-requests'],
     queryFn: api.customerCustomRequests,
     enabled: Boolean(user && user.role === 'customer'),
-    retry: false,
     refetchInterval: 10_000,
     refetchOnWindowFocus: true,
   });
@@ -58,15 +67,37 @@ export function CustomRequestHistory() {
     ? selectedId
     : items.some((item) => item.id === requestedId)
       ? requestedId
-    : (items[0]?.id ?? '');
+      : (items[0]?.id ?? '');
   const detail = useQuery({
     queryKey: ['customer-custom-request', activeId],
     queryFn: () => api.customerCustomRequest(activeId),
     enabled: Boolean(activeId && user?.role === 'customer'),
-    retry: false,
     refetchInterval: 10_000,
     refetchOnWindowFocus: true,
   });
+  const conversation = detail.data
+    ? [
+        ...detail.data.responses.map((response, index) => ({
+          id: response.id ?? `response-${response.createdAt}-${index}`,
+          author: response.authorName,
+          label: RESPONSE_LABELS[response.status],
+          body: response.message,
+          createdAt: response.createdAt,
+          notificationFailed: response.notificationStatus === 'failed',
+        })),
+        ...detail.data.replies.map((reply, index) => ({
+          id: reply.id ?? `reply-${reply.createdAt}-${index}`,
+          author: reply.authorName,
+          label: 'Studio reply',
+          body: reply.body,
+          createdAt: reply.createdAt,
+          notificationFailed: false,
+        })),
+      ].sort(
+        (left, right) =>
+          Date.parse(left.createdAt) - Date.parse(right.createdAt),
+      )
+    : [];
   const requestChanges = useMutation({
     mutationFn: (message: string) =>
       api.requestCustomOfferChanges(activeId, message),
@@ -198,72 +229,14 @@ export function CustomRequestHistory() {
                     </p>
                   </div>
                 </div>
-                <p className="admin-message-body">{detail.data.message}</p>
                 {detail.data.requestDetails ? (
-                  <dl className="admin-message-fields">
-                    {detail.data.requestDetails.productType ? (
-                      <>
-                        <dt>Product type</dt>
-                        <dd>
-                          {detail.data.requestDetails.productType}
-                          {detail.data.requestDetails.otherProductType
-                            ? ` — ${detail.data.requestDetails.otherProductType}`
-                            : ''}
-                        </dd>
-                      </>
-                    ) : null}
-                    {detail.data.requestDetails.phone ? (
-                      <>
-                        <dt>Preferred contact number</dt>
-                        <dd>{detail.data.requestDetails.phone}</dd>
-                      </>
-                    ) : null}
-                    {detail.data.requestDetails.imagePurpose ? (
-                      <>
-                        <dt>Image purpose</dt>
-                        <dd>{detail.data.requestDetails.imagePurpose}</dd>
-                      </>
-                    ) : null}
-                    {detail.data.requestDetails.approximateSize ? (
-                      <>
-                        <dt>Approximate size</dt>
-                        <dd>{detail.data.requestDetails.approximateSize}</dd>
-                      </>
-                    ) : null}
-                    {detail.data.requestDetails.preferredColour ? (
-                      <>
-                        <dt>Preferred colour</dt>
-                        <dd>{detail.data.requestDetails.preferredColour}</dd>
-                      </>
-                    ) : null}
-                    {detail.data.requestDetails.preferredMaterial ? (
-                      <>
-                        <dt>Preferred material</dt>
-                        <dd>{detail.data.requestDetails.preferredMaterial}</dd>
-                      </>
-                    ) : null}
-                    {detail.data.requestDetails.budget ? (
-                      <>
-                        <dt>Budget</dt>
-                        <dd>{detail.data.requestDetails.budget}</dd>
-                      </>
-                    ) : null}
-                    {detail.data.requestDetails.quantity ? (
-                      <>
-                        <dt>Quantity</dt>
-                        <dd>{detail.data.requestDetails.quantity}</dd>
-                      </>
-                    ) : null}
-                    {detail.data.requestDetails.neededByDate ? (
-                      <>
-                        <dt>Preferred deadline</dt>
-                        <dd>
-                          {formatDate(detail.data.requestDetails.neededByDate)}
-                        </dd>
-                      </>
-                    ) : null}
-                  </dl>
-                ) : null}
+                  <CustomRequestDetailsTable
+                    details={detail.data.requestDetails}
+                    fallbackDescription={detail.data.message}
+                  />
+                ) : (
+                  <p className="admin-message-body">{detail.data.message}</p>
+                )}
                 {detail.data.customOffer ? (
                   <section
                     className="admin-operation-actions"
@@ -329,8 +302,8 @@ export function CustomRequestHistory() {
                     ) ? (
                       <div className="custom-request-offer-actions">
                         <p role="status">
-                          Your private mockup is ready. Review the details above;
-                          if they look right, continue to secure payment.
+                          Your private mockup is ready. Review the details
+                          above; if they look right, continue to secure payment.
                         </p>
                         <Button
                           disabled={checkout.isPending}
@@ -389,7 +362,9 @@ export function CustomRequestHistory() {
                     ) : detail.data.customOffer.status === 'purchased' ? (
                       <p role="status">This custom offer has been paid.</p>
                     ) : null}
-                    {actionError || checkout.isError || requestChanges.isError ? (
+                    {actionError ||
+                    checkout.isError ||
+                    requestChanges.isError ? (
                       <p className="admin-operation-error" role="alert">
                         {actionError ||
                           (checkout.error instanceof ApiError
@@ -417,45 +392,17 @@ export function CustomRequestHistory() {
                   </figure>
                 ) : null}
                 <section aria-labelledby="custom-request-responses">
-                  <h3 id="custom-request-responses">Studio responses</h3>
-                  {detail.data.responses.length ? (
-                    <ol className="admin-operation-list">
-                      {detail.data.responses.map((response, index) => (
-                        <li
-                          key={response.id ?? `${response.createdAt}-${index}`}
-                        >
-                          <strong>
-                            {{
-                              under_review: 'Under review',
-                              accepted: 'Request accepted',
-                              declined: 'Request declined',
-                              offer_created: 'Private offer ready',
-                              changes_requested: 'Changes requested',
-                            }[response.status]}
-                          </strong>{' '}
-                          · {formatDate(response.createdAt)}
-                          <span className="admin-operation-review-body">
-                            {response.message}
-                          </span>
-                        </li>
-                      ))}
-                    </ol>
+                  <h3 id="custom-request-responses">
+                    Conversation with the studio
+                  </h3>
+                  {conversation.length ? (
+                    <CustomRequestConversationTable entries={conversation} />
                   ) : (
                     <p>
                       Your request is being reviewed. We will post any update
                       here and contact you by email.
                     </p>
                   )}
-                  {detail.data.replies.map((reply) => (
-                    <article
-                      className="admin-operation-list-item"
-                      key={reply.id ?? reply.createdAt}
-                    >
-                      <strong>{reply.authorName}</strong>
-                      <small> · {formatDate(reply.createdAt)}</small>
-                      <p className="admin-operation-review-body">{reply.body}</p>
-                    </article>
-                  ))}
                   {detail.data.customRequestStatus === 'accepted' ? (
                     <p>
                       Your request was accepted. A custom offer has not yet been

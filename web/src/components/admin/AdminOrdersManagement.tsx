@@ -6,6 +6,7 @@ import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AdminStatusBadge, PageHeader } from '@/components/admin';
 import { AdminIconButton } from '@/components/admin/AdminIconButton';
+import { AdminSearchField } from '@/components/admin/AdminSearchField';
 import { Button } from '@/components/ui';
 import { ApiError, api } from '@/lib/api/client';
 import type { AdminOrderDetail, AdminOrderStatus } from '@/lib/api/types';
@@ -14,7 +15,6 @@ import { formatMoney } from '@/lib/utils/formatMoney';
 const ORDER_TABS: Array<{ value: string; label: string }> = [
   { value: 'paid', label: 'Paid orders' },
   { value: 'all', label: 'All orders' },
-  { value: 'pending_payment', label: 'Pending payment' },
   { value: 'pending_proof_approval', label: 'Proof approval' },
   { value: 'artwork_rejected', label: 'Artwork rejected' },
   { value: 'in_printing', label: 'In printing' },
@@ -106,7 +106,6 @@ export function AdminOrdersManagement({
   const orders = useQuery({
     queryKey: ['admin-orders', { tab, query, page }],
     queryFn: () => api.adminOrders({ tab, q: query, page, limit: 25 }),
-    retry: false,
   });
   const items = orders.data?.items ?? [];
   const allVisibleSelected =
@@ -114,7 +113,17 @@ export function AdminOrdersManagement({
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    applySearch();
+  }
+
+  function applySearch() {
     setQuery(search.trim());
+    setPage(1);
+  }
+
+  function clearSearch() {
+    setSearch('');
+    setQuery('');
     setPage(1);
   }
 
@@ -124,16 +133,20 @@ export function AdminOrdersManagement({
         title="Orders"
         description="Review order status, customer details, production and fulfilment."
       />
-      <form className="admin-filter-bar" onSubmit={submitSearch}>
-        <label>
-          Search orders
-          <input
-            className="input"
-            value={search}
-            onChange={(event) => setSearch(event.currentTarget.value)}
-            placeholder="Order number, customer or email"
-          />
-        </label>
+      <form
+        className="admin-filter-bar admin-filter-bar--orders"
+        onSubmit={submitSearch}
+      >
+        <AdminSearchField
+          id="orders-search"
+          label="Orders"
+          placeholder="Order number, customer or email"
+          value={search}
+          appliedValue={query}
+          onChange={setSearch}
+          onSearch={applySearch}
+          onClear={clearSearch}
+        />
         <label>
           Status
           <select
@@ -151,7 +164,6 @@ export function AdminOrdersManagement({
             ))}
           </select>
         </label>
-        <Button type="submit">Search</Button>
       </form>
 
       <section className="admin-panel" aria-labelledby="orders-list-title">
@@ -386,234 +398,245 @@ export function OrderActions({
   }) => void;
 }) {
   return (
-    <div className="admin-operation-actions" aria-label="Available order actions">
+    <div
+      className="admin-operation-actions"
+      aria-label="Available order actions"
+    >
       <ErrorNotice error={error} />
       <div className="admin-order-action-grid">
-      {canUpdateStatus &&
-      order.allowedNextStatuses.filter(
-        (status) => status !== 'cancelled' && status !== 'shipped',
-      ).length ? (
-        <form
-          className="admin-order-action-card"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const data = new FormData(event.currentTarget);
-            const requestedStatus = String(data.get('nextStatus') ?? '');
-            const permittedStatus = order.allowedNextStatuses.find(
-              (status) =>
-                status === requestedStatus &&
-                status !== 'cancelled' &&
-                status !== 'shipped',
-            );
-            if (permittedStatus) {
-              onStatus(
-                permittedStatus,
-                String(data.get('statusNote') ?? '').trim() || undefined,
+        {canUpdateStatus &&
+        order.allowedNextStatuses.filter(
+          (status) => status !== 'cancelled' && status !== 'shipped',
+        ).length ? (
+          <form
+            className="admin-order-action-card"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const requestedStatus = String(data.get('nextStatus') ?? '');
+              const permittedStatus = order.allowedNextStatuses.find(
+                (status) =>
+                  status === requestedStatus &&
+                  status !== 'cancelled' &&
+                  status !== 'shipped',
               );
-            }
-          }}
-        >
-          <h3>Update status</h3>
-          <label>
-            Next status
-            <select className="input" name="nextStatus" defaultValue="">
-              <option value="">Choose status</option>
-              {order.allowedNextStatuses
-                .filter(
-                  (status) => status !== 'cancelled' && status !== 'shipped',
-                )
-                .map((status) => (
-                  <option key={status} value={status}>
-                    {status.replaceAll('_', ' ')}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            Status note (optional)
-            <input name="statusNote" className="input" maxLength={2000} />
-          </label>
-          <Button type="submit" disabled={statusPending}>
-            {statusPending ? 'Updating…' : 'Update status'}
-          </Button>
-        </form>
-      ) : null}
-      {canUpdateStatus && order.status === 'ready' ? (
-        <form
-          className="admin-order-action-card"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const data = new FormData(event.currentTarget);
-            const carrier = String(data.get('carrier') ?? '').trim();
-            const trackingNumber = String(
-              data.get('trackingNumber') ?? '',
-            ).trim();
-            if (carrier && trackingNumber) {
-              onDispatch({
-                carrier,
-                trackingNumber,
-                trackingUrl:
-                  String(data.get('trackingUrl') ?? '').trim() || undefined,
-                note:
-                  String(data.get('dispatchNote') ?? '').trim() || undefined,
-              });
-            }
-          }}
-        >
-          <h3>Record dispatch</h3>
-          <label>
-            Carrier
-            <input className="input" name="carrier" required maxLength={100} />
-          </label>
-          <label>
-            Tracking number
-            <input
-              className="input"
-              name="trackingNumber"
-              required
-              maxLength={200}
-            />
-          </label>
-          <label>
-            Tracking URL (optional)
-            <input className="input" name="trackingUrl" type="url" />
-          </label>
-          <label>
-            Dispatch note (optional)
-            <input className="input" name="dispatchNote" maxLength={2000} />
-          </label>
-          <Button type="submit" disabled={dispatchPending}>
-            {dispatchPending ? 'Saving…' : 'Dispatch order'}
-          </Button>
-        </form>
-      ) : null}
-      {canUpdateStatus && order.allowedNextStatuses.includes('cancelled') ? (
-        <form
-          className="admin-order-action-card admin-order-action-card--danger"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const data = new FormData(event.currentTarget);
-            const reason = String(data.get('cancelReason') ?? '').trim();
-            if (reason && data.get('confirmCancel') === 'on') {
-              onCancel({ reason, restock: data.get('restock') === 'on' });
-            }
-          }}
-        >
-          <h3>Cancel order</h3>
-          <label>
-            Reason
-            <input
-              className="input"
-              name="cancelReason"
-              required
-              maxLength={2000}
-            />
-          </label>
-          <label className="admin-operation-checkbox">
-            <input type="checkbox" name="restock" defaultChecked /> Restore
-            reserved stock
-          </label>
-          <label className="admin-operation-checkbox">
-            <input type="checkbox" name="confirmCancel" required /> I understand
-            this cancels fulfilment; any refund is a separate action.
-          </label>
-          <Button type="submit" variant="danger" disabled={cancelPending}>
-            {cancelPending ? 'Cancelling…' : 'Cancel order'}
-          </Button>
-        </form>
-      ) : null}
-      {canRefund &&
-      ['paid', 'partially_refunded', 'refund_due'].includes(
-        order.payment.status,
-      ) ? (
-        <form
-          className="admin-order-action-card"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const data = new FormData(event.currentTarget);
-            const amountMinor = parseMoney(
-              String(data.get('refundAmount') ?? ''),
-            );
-            const reason = String(data.get('refundReason') ?? '').trim();
-            const reference = String(data.get('refundReference') ?? '').trim();
-            if (amountMinor && amountMinor > 0 && reason) {
-              onRefund({
-                amountMinor,
-                reason,
-                ...(reference ? { reference } : {}),
-              });
-            }
-          }}
-        >
-          <h3>Record a refund</h3>
-          <p className="admin-operation-note">
-            Refunds are limited to the remaining order balance. Confirm the
-            configured payment provider&apos;s response before reporting
-            completion.
-          </p>
-          <label>
-            Amount ({order.totals.currency})
-            <input
-              className="input"
-              name="refundAmount"
-              required
-              inputMode="decimal"
-              placeholder="0.00"
-            />
-          </label>
-          <label>
-            Reason
-            <input
-              className="input"
-              name="refundReason"
-              required
-              maxLength={1000}
-            />
-          </label>
-          <label>
-            Provider reference (optional)
-            <input className="input" name="refundReference" maxLength={200} />
-          </label>
-          <label className="admin-operation-checkbox">
-            <input type="checkbox" name="confirmRefund" required /> I have
-            reviewed this refund request and its provider response.
-          </label>
-          <Button type="submit" variant="secondary" disabled={refundPending}>
-            {refundPending ? 'Processing…' : 'Submit refund'}
-          </Button>
-        </form>
-      ) : null}
-      {canUpdateStatus ? (
-        <form
-          className="admin-order-action-card"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = event.currentTarget;
-            const note = String(
-              new FormData(form).get('internalNote') ?? '',
-            ).trim();
-            if (note) {
-              onNote(note);
-              form.reset();
-            }
-          }}
-        >
-          <h3>Add an internal note</h3>
-          <label>
-            Note
-            <textarea
-              className="input"
-              name="internalNote"
-              required
-              maxLength={2000}
-              rows={3}
-            />
-          </label>
-          <Button type="submit" variant="secondary" disabled={notePending}>
-            {notePending ? 'Saving…' : 'Add note'}
-          </Button>
-        </form>
-      ) : null}
+              if (permittedStatus) {
+                onStatus(
+                  permittedStatus,
+                  String(data.get('statusNote') ?? '').trim() || undefined,
+                );
+              }
+            }}
+          >
+            <h3>Update status</h3>
+            <label>
+              Next status
+              <select className="input" name="nextStatus" defaultValue="">
+                <option value="">Choose status</option>
+                {order.allowedNextStatuses
+                  .filter(
+                    (status) => status !== 'cancelled' && status !== 'shipped',
+                  )
+                  .map((status) => (
+                    <option key={status} value={status}>
+                      {status.replaceAll('_', ' ')}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Status note (optional)
+              <input name="statusNote" className="input" maxLength={2000} />
+            </label>
+            <Button type="submit" disabled={statusPending}>
+              {statusPending ? 'Updating…' : 'Update status'}
+            </Button>
+          </form>
+        ) : null}
+        {canUpdateStatus && order.status === 'ready' ? (
+          <form
+            className="admin-order-action-card"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const carrier = String(data.get('carrier') ?? '').trim();
+              const trackingNumber = String(
+                data.get('trackingNumber') ?? '',
+              ).trim();
+              if (carrier && trackingNumber) {
+                onDispatch({
+                  carrier,
+                  trackingNumber,
+                  trackingUrl:
+                    String(data.get('trackingUrl') ?? '').trim() || undefined,
+                  note:
+                    String(data.get('dispatchNote') ?? '').trim() || undefined,
+                });
+              }
+            }}
+          >
+            <h3>Record dispatch</h3>
+            <label>
+              Carrier
+              <input
+                className="input"
+                name="carrier"
+                required
+                maxLength={100}
+              />
+            </label>
+            <label>
+              Tracking number
+              <input
+                className="input"
+                name="trackingNumber"
+                required
+                maxLength={200}
+              />
+            </label>
+            <label>
+              Tracking URL (optional)
+              <input className="input" name="trackingUrl" type="url" />
+            </label>
+            <label>
+              Dispatch note (optional)
+              <input className="input" name="dispatchNote" maxLength={2000} />
+            </label>
+            <Button type="submit" disabled={dispatchPending}>
+              {dispatchPending ? 'Saving…' : 'Dispatch order'}
+            </Button>
+          </form>
+        ) : null}
+        {canUpdateStatus && order.allowedNextStatuses.includes('cancelled') ? (
+          <form
+            className="admin-order-action-card admin-order-action-card--danger"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const reason = String(data.get('cancelReason') ?? '').trim();
+              if (reason && data.get('confirmCancel') === 'on') {
+                onCancel({ reason, restock: data.get('restock') === 'on' });
+              }
+            }}
+          >
+            <h3>Cancel order</h3>
+            <label>
+              Reason
+              <input
+                className="input"
+                name="cancelReason"
+                required
+                maxLength={2000}
+              />
+            </label>
+            <label className="admin-operation-checkbox">
+              <input type="checkbox" name="restock" defaultChecked /> Restore
+              reserved stock
+            </label>
+            <label className="admin-operation-checkbox">
+              <input type="checkbox" name="confirmCancel" required /> I
+              understand this cancels fulfilment; any refund is a separate
+              action.
+            </label>
+            <Button type="submit" variant="danger" disabled={cancelPending}>
+              {cancelPending ? 'Cancelling…' : 'Cancel order'}
+            </Button>
+          </form>
+        ) : null}
+        {canRefund &&
+        ['paid', 'partially_refunded', 'refund_due'].includes(
+          order.payment.status,
+        ) ? (
+          <form
+            className="admin-order-action-card"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const amountMinor = parseMoney(
+                String(data.get('refundAmount') ?? ''),
+              );
+              const reason = String(data.get('refundReason') ?? '').trim();
+              const reference = String(
+                data.get('refundReference') ?? '',
+              ).trim();
+              if (amountMinor && amountMinor > 0 && reason) {
+                onRefund({
+                  amountMinor,
+                  reason,
+                  ...(reference ? { reference } : {}),
+                });
+              }
+            }}
+          >
+            <h3>Record a refund</h3>
+            <p className="admin-operation-note">
+              Refunds are limited to the remaining order balance. Confirm the
+              configured payment provider&apos;s response before reporting
+              completion.
+            </p>
+            <label>
+              Amount ({order.totals.currency})
+              <input
+                className="input"
+                name="refundAmount"
+                required
+                inputMode="decimal"
+                placeholder="0.00"
+              />
+            </label>
+            <label>
+              Reason
+              <input
+                className="input"
+                name="refundReason"
+                required
+                maxLength={1000}
+              />
+            </label>
+            <label>
+              Provider reference (optional)
+              <input className="input" name="refundReference" maxLength={200} />
+            </label>
+            <label className="admin-operation-checkbox">
+              <input type="checkbox" name="confirmRefund" required /> I have
+              reviewed this refund request and its provider response.
+            </label>
+            <Button type="submit" variant="secondary" disabled={refundPending}>
+              {refundPending ? 'Processing…' : 'Submit refund'}
+            </Button>
+          </form>
+        ) : null}
+        {canUpdateStatus ? (
+          <form
+            className="admin-order-action-card"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const note = String(
+                new FormData(form).get('internalNote') ?? '',
+              ).trim();
+              if (note) {
+                onNote(note);
+                form.reset();
+              }
+            }}
+          >
+            <h3>Add an internal note</h3>
+            <label>
+              Note
+              <textarea
+                className="input"
+                name="internalNote"
+                required
+                maxLength={2000}
+                rows={3}
+              />
+            </label>
+            <Button type="submit" variant="secondary" disabled={notePending}>
+              {notePending ? 'Saving…' : 'Add note'}
+            </Button>
+          </form>
+        ) : null}
       </div>
     </div>
   );

@@ -2,7 +2,39 @@ import type { RequestHandler } from 'express';
 
 import { AppError } from '../utils/AppError';
 
-export function requireRecentMfa(_maxAgeMinutes = 10): RequestHandler {
+export const requireRecoveryAcknowledgementComplete: RequestHandler = (
+  req,
+  _res,
+  next,
+): void => {
+  if (
+    req.user &&
+    req.user.role !== 'customer' &&
+    req.user.mfaRecoveryAcknowledgementPending
+  ) {
+    next(
+      new AppError(
+        'Recovery-code acknowledgement is required',
+        403,
+        'MFA_RECOVERY_ACK_REQUIRED',
+      ),
+    );
+    return;
+  }
+  next();
+};
+
+Object.assign(requireRecoveryAcknowledgementComplete, {
+  routeProtection: {
+    kind: 'permission' as const,
+    value: 'mfa-recovery-acknowledged',
+  },
+});
+
+export function requireRecentMfa(
+  _maxAgeMinutes = 10,
+  options: { allowRecoveryAcknowledgementPending?: boolean } = {},
+): RequestHandler {
   const middleware: RequestHandler = (req, _res, next): void => {
     const user = req.user;
     if (!user) {
@@ -11,6 +43,19 @@ export function requireRecentMfa(_maxAgeMinutes = 10): RequestHandler {
     }
     if (user.role === 'customer') {
       next();
+      return;
+    }
+    if (
+      user.mfaRecoveryAcknowledgementPending &&
+      !options.allowRecoveryAcknowledgementPending
+    ) {
+      next(
+        new AppError(
+          'Recovery-code acknowledgement is required',
+          403,
+          'MFA_RECOVERY_ACK_REQUIRED',
+        ),
+      );
       return;
     }
     if (!user.mfaEnabled) {

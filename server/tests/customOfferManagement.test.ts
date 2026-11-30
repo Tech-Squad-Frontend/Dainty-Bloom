@@ -33,8 +33,8 @@ import {
 } from '../src/models';
 import { addCartItem } from '../src/services/cart.service';
 import { updateProduct } from '../src/services/productAdmin.service';
+import { createCsrfToken } from '../src/services/csrf.service';
 
-const CSRF_HEADER = { 'X-Requested-With': 'dainty-bloom' };
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
   'base64',
@@ -104,6 +104,35 @@ describe('admin private custom offers', () => {
         (message) => message?.customRequestStatus,
       ),
     ).toBe('accepted');
+  });
+
+  it('creates a private offer without a mockup when malware scanning is disabled', async () => {
+    env.MALWARE_SCANNING_ENABLED = false;
+    const admin = await createUser('admin');
+    const customer = await createUser('customer');
+    const category = await Category.create({ name: 'Offers without mockups' });
+    const acceptedRequest = await createRequest(customer);
+
+    const response = await submitOffer(
+      acceptedRequest.id,
+      admin.cookie,
+      category._id.toString(),
+      false,
+    );
+    const offer = await CustomOffer.findOne({
+      request: acceptedRequest.id,
+    }).lean();
+
+    expect(response.status).toBe(201);
+    expect(offer).not.toBeNull();
+    expect(offer?.image).toBeUndefined();
+    expect(await Product.countDocuments()).toBe(1);
+    expect(await ArtworkAsset.countDocuments()).toBe(0);
+    expect(
+      await Message.findById(acceptedRequest.id).then(
+        (message) => message?.customRequestStatus,
+      ),
+    ).toBe('offer_created');
   });
 
   it('rejects customer access to offer creation', async () => {
@@ -368,6 +397,12 @@ async function createUser(role: 'admin' | 'customer' | 'support') {
     email: `${role}-${suffix}@example.test`,
     passwordHash: 'test-only-password-hash',
     role,
+    ...(role !== 'customer'
+      ? {
+          mfaEnabled: true,
+          recentMfaExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        }
+      : {}),
   });
   const token = jwt.sign(
     { sub: user._id.toString(), ver: user.tokenVersion, typ: 'access' },
@@ -407,11 +442,14 @@ function submitOffer(
   requestId: string,
   cookie: string,
   categoryId = new mongoose.Types.ObjectId().toString(),
+  includeMockup = true,
 ) {
-  return request(app)
+  const csrfToken = createCsrfToken();
+  const form = request(app)
     .post(`/api/admin/messages/${requestId}/custom-offer`)
-    .set(CSRF_HEADER)
-    .set('Cookie', cookie)
+    .set('X-Requested-With', 'dainty-bloom')
+    .set('X-CSRF-Token', csrfToken)
+    .set('Cookie', `${cookie}; daintyCsrfToken=${csrfToken}`)
     .field('title', 'Personalised Canvas')
     .field(
       'description',
@@ -430,9 +468,11 @@ function submitOffer(
     .field(
       'expiresAt',
       new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    )
-    .attach('file', PNG, {
-      filename: 'private-mockup.png',
-      contentType: 'image/png',
-    });
+    );
+  return includeMockup
+    ? form.attach('file', PNG, {
+        filename: 'private-mockup.png',
+        contentType: 'image/png',
+      })
+    : form;
 }

@@ -21,6 +21,18 @@ export function normalizeCategoryList(value: unknown): Category[] {
   return Array.isArray(value) ? value.filter(isCategory) : [];
 }
 
+export function findCategoryBySlug(
+  categories: Category[],
+  slug: string,
+): Category | undefined {
+  for (const category of categories) {
+    if (category.slug === slug) return category;
+    const childMatch = findCategoryBySlug(category.children, slug);
+    if (childMatch) return childMatch;
+  }
+  return undefined;
+}
+
 export function isSearchSuggestion(value: unknown): value is SearchSuggestion {
   return (
     isRecord(value) &&

@@ -8,8 +8,5 @@ export function useCategories() {
     queryKey: ['categories'],
     queryFn: api.categories,
     staleTime: 60_000,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
   });
 }

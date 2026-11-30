@@ -78,7 +78,6 @@ export function AdminSettingsManagement() {
   const settings = useQuery({
     queryKey: ['admin-settings'],
     queryFn: api.adminSettings,
-    retry: false,
   });
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');

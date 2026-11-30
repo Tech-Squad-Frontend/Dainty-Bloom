@@ -18,6 +18,7 @@ import {
 } from '../models';
 import type { IUser } from '../models/User';
 import { AppError } from '../utils/AppError';
+import { normalizeProductOptionGroups } from '../utils/productOptions';
 import { invalidateCatalogPublicCache } from '../utils/publicCache';
 import { slugify } from '../utils/slugify';
 import { logAuditEvent } from './audit.service';
@@ -315,8 +316,17 @@ export async function updateProduct(
 function normalizeProductInput<T extends Partial<ProductAdminInput>>(
   input: T,
 ): T {
-  if (input.productType !== 'canvas_paint_yourself') return input;
-  return { ...input, artworkRequired: false };
+  const normalizedInput = {
+    ...input,
+    ...(input.productType === 'canvas_paint_yourself'
+      ? { artworkRequired: false }
+      : {}),
+  };
+  if (!normalizedInput.optionGroups) return normalizedInput;
+  return {
+    ...normalizedInput,
+    optionGroups: normalizeProductOptionGroups(normalizedInput.optionGroups),
+  };
 }
 
 export async function changeProductStatus(

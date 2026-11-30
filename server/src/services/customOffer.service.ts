@@ -148,8 +148,7 @@ export interface CustomOfferOrderCreationResult {
   created: boolean;
 }
 
-export interface CustomOfferCheckoutStartResult
-  extends CustomOfferOrderCreationResult {
+export interface CustomOfferCheckoutStartResult extends CustomOfferOrderCreationResult {
   checkoutUrl: string;
   expiresAt: Date;
 }
@@ -166,7 +165,9 @@ export async function startCustomerCustomOfferCheckout(
   offerId: string,
 ): Promise<CustomOfferCheckoutStartResult> {
   const order = await reserveCustomOfferForCheckout(customer, offerId);
-  const checkout = await startOrderCheckout(order.orderNumber, { user: customer });
+  const checkout = await startOrderCheckout(order.orderNumber, {
+    user: customer,
+  });
   return {
     ...order,
     checkoutUrl: checkout.checkoutUrl,
@@ -257,9 +258,7 @@ export async function reserveCustomOfferForCheckout(
             $set: {
               status: 'reserved',
               reservedAt: existingOrder.createdAt ?? now,
-              reservationExpiresAt: new Date(
-                Date.now() + 15 * 60 * 1000,
-              ),
+              reservationExpiresAt: new Date(Date.now() + 15 * 60 * 1000),
               order: existingOrder._id,
             },
           },
@@ -318,8 +317,13 @@ export async function reserveCustomOfferForCheckout(
       }).lean();
 
       if (existingOrder) {
-        if (current) assertPrivateOfferOrderMatchesOffer(current, existingOrder);
-        return serializeCustomOfferOrder(existingOrder, current ?? offer, false);
+        if (current)
+          assertPrivateOfferOrderMatchesOffer(current, existingOrder);
+        return serializeCustomOfferOrder(
+          existingOrder,
+          current ?? offer,
+          false,
+        );
       }
 
       if (current?.order) {
@@ -365,8 +369,9 @@ export async function reserveCustomOfferForCheckout(
     assertPrivateOfferOrderMatchesOffer(offer, existingOrderForOffer);
   }
 
-  const defaultAddress = customer.addresses.find((address) => address.isDefault)
-    ?? customer.addresses[0];
+  const defaultAddress =
+    customer.addresses.find((address) => address.isDefault) ??
+    customer.addresses[0];
   const shippingAddress = defaultAddress
     ? {
         line1: defaultAddress.line1,
@@ -507,7 +512,6 @@ export async function createCustomOfferForRequest(
   if (!mongoose.isValidObjectId(requestId)) {
     throw customRequestNotFound();
   }
-  if (!file) throw new AppError('A mockup image is required', 400, 'NO_FILE');
   if (!(input.expiresAt instanceof Date) || input.expiresAt <= new Date()) {
     throw new AppError(
       'Offer expiry must be in the future',
@@ -591,8 +595,10 @@ export async function createCustomOfferForRequest(
   let requestTransitioned = false;
 
   try {
-    const artwork = await saveArtworkUpload({ user: customer }, file, true);
-    artworkId = artwork.id;
+    if (file) {
+      const artwork = await saveArtworkUpload({ user: customer }, file, true);
+      artworkId = artwork.id;
+    }
 
     const suffix = randomUUID().replaceAll('-', '').slice(0, 10);
     const product = await Product.create({
@@ -635,7 +641,7 @@ export async function createCustomOfferForRequest(
       request: request._id,
       product: product._id,
       customer: customer._id,
-      image: new Types.ObjectId(artworkId),
+      ...(artworkId ? { image: new Types.ObjectId(artworkId) } : {}),
       status: 'available',
       agreedPriceMinor: input.agreedPriceMinor,
       currency: input.currency,
@@ -645,20 +651,22 @@ export async function createCustomOfferForRequest(
     });
     offerId = offer._id;
 
-    const imageLink = await ArtworkAsset.updateOne(
-      {
-        _id: artworkId,
-        owner: customer._id,
-        customOffer: { $exists: false },
-      },
-      { $set: { customOffer: offer._id } },
-    );
-    if (imageLink.matchedCount !== 1) {
-      throw new AppError(
-        'The private offer image could not be linked',
-        409,
-        'CUSTOM_OFFER_IMAGE_LINK_FAILED',
+    if (artworkId) {
+      const imageLink = await ArtworkAsset.updateOne(
+        {
+          _id: artworkId,
+          owner: customer._id,
+          customOffer: { $exists: false },
+        },
+        { $set: { customOffer: offer._id } },
       );
+      if (imageLink.matchedCount !== 1) {
+        throw new AppError(
+          'The private offer image could not be linked',
+          409,
+          'CUSTOM_OFFER_IMAGE_LINK_FAILED',
+        );
+      }
     }
 
     const transitioned = await Message.findOneAndUpdate(
@@ -684,11 +692,11 @@ export async function createCustomOfferForRequest(
       `/account/custom-requests?request=${encodeURIComponent(request._id.toString())}`,
       env.CLIENT_URL,
     ).toString();
-    const offerMessage = `Your private mockup and offer are ready to review. Sign in to view the design, confirm the agreed details, and pay securely if you are happy. If you would like changes, send us a note from the same request page.`;
+    const offerMessage = `Your private offer is ready to review. Sign in to confirm the agreed details and pay securely if you are happy. If you would like changes, send us a note from the same request page.`;
     const emailSent = customer.emailVerified
       ? await sendSafely({
           to: customer.email,
-          subject: 'Your Dainty Bloom custom mockup is ready',
+          subject: 'Your Dainty Bloom custom offer is ready',
           text: `${offerMessage}\n\nReview your offer: ${reviewUrl}`,
           html: `<p>${offerMessage}</p><p><a href="${escapeHtml(reviewUrl)}">Review your private offer</a></p>`,
         })
@@ -807,12 +815,23 @@ export async function reviseCustomOfferForRequest(
   if (actor.role !== 'admin') {
     throw new AppError('Admin role required', 403, 'FORBIDDEN');
   }
-  if (!file) throw new AppError('A revised mockup image is required', 400, 'NO_FILE');
-  if (!mongoose.isValidObjectId(requestId) || !Types.ObjectId.isValid(input.categoryId)) {
+  if (!file)
+    throw new AppError('A revised mockup image is required', 400, 'NO_FILE');
+  if (
+    !mongoose.isValidObjectId(requestId) ||
+    !Types.ObjectId.isValid(input.categoryId)
+  ) {
     throw customRequestNotFound();
   }
-  if (input.expiresAt <= new Date() || !ALL_PRODUCT_TYPES.includes(input.productType)) {
-    throw new AppError('Offer details are invalid', 400, 'CUSTOM_OFFER_INVALID');
+  if (
+    input.expiresAt <= new Date() ||
+    !ALL_PRODUCT_TYPES.includes(input.productType)
+  ) {
+    throw new AppError(
+      'Offer details are invalid',
+      400,
+      'CUSTOM_OFFER_INVALID',
+    );
   }
   const request = await Message.findOne({
     _id: requestId,
@@ -821,24 +840,48 @@ export async function reviseCustomOfferForRequest(
   }).select('customerId subject');
   const offer = await CustomOffer.findOne({ request: requestId });
   if (!request || !offer || offer.status !== 'available' || offer.order) {
-    throw new AppError('Only an unreserved offer can be revised', 409, 'CUSTOM_OFFER_NOT_EDITABLE');
+    throw new AppError(
+      'Only an unreserved offer can be revised',
+      409,
+      'CUSTOM_OFFER_NOT_EDITABLE',
+    );
   }
   const [customer, category, currentProduct] = await Promise.all([
-    User.findOne({ _id: request.customerId, role: 'customer', accountState: 'active' })
-      .select('_id name email emailVerified'),
+    User.findOne({
+      _id: request.customerId,
+      role: 'customer',
+      accountState: 'active',
+    }).select('_id name email emailVerified'),
     Category.findOne({ _id: input.categoryId, isActive: true }).select('_id'),
-    Product.findOne({ _id: offer.product, visibility: 'private' }).select('_id'),
+    Product.findOne({ _id: offer.product, visibility: 'private' }).select(
+      '_id',
+    ),
   ]);
   if (!customer || !category || !currentProduct) {
-    throw new AppError('The customer, category, or private product is unavailable', 409, 'CUSTOM_OFFER_INTEGRITY_ERROR');
+    throw new AppError(
+      'The customer, category, or private product is unavailable',
+      409,
+      'CUSTOM_OFFER_INTEGRITY_ERROR',
+    );
   }
 
   const specifications = [
     { label: 'Size and dimensions', value: input.size },
     ...(input.colours ? [{ label: 'Colours', value: input.colours }] : []),
-    ...(input.materials ? [{ label: 'Materials', value: input.materials }] : []),
-    ...(input.personalisation ? [{ label: 'Personalisation', value: input.personalisation }] : []),
-    ...(input.additionalInstructions ? [{ label: 'Additional instructions', value: input.additionalInstructions }] : []),
+    ...(input.materials
+      ? [{ label: 'Materials', value: input.materials }]
+      : []),
+    ...(input.personalisation
+      ? [{ label: 'Personalisation', value: input.personalisation }]
+      : []),
+    ...(input.additionalInstructions
+      ? [
+          {
+            label: 'Additional instructions',
+            value: input.additionalInstructions,
+          },
+        ]
+      : []),
   ];
   const suffix = randomUUID().replaceAll('-', '').slice(0, 10);
   const product = await Product.create({
@@ -857,7 +900,13 @@ export async function reviseCustomOfferForRequest(
     specifications,
     artworkRequirements: { allowedFormats: [] },
     artworkRequired: false,
-    stock: { trackInventory: false, quantity: 0, lowStockThreshold: 0, allowBackorder: false, reserveBlanksForMadeToOrder: false },
+    stock: {
+      trackInventory: false,
+      quantity: 0,
+      lowStockThreshold: 0,
+      allowBackorder: false,
+      reserveBlanksForMadeToOrder: false,
+    },
     status: 'active',
     visibility: 'private',
     seo: {},
@@ -880,7 +929,11 @@ export async function reviseCustomOfferForRequest(
       { $set: { customOffer: offer._id } },
     );
     if (linked.matchedCount !== 1) {
-      throw new AppError('The revised mockup could not be linked', 409, 'CUSTOM_OFFER_IMAGE_LINK_FAILED');
+      throw new AppError(
+        'The revised mockup could not be linked',
+        409,
+        'CUSTOM_OFFER_IMAGE_LINK_FAILED',
+      );
     }
     const updated = await CustomOffer.findOneAndUpdate(
       { _id: offer._id, status: 'available', order: { $exists: false } },
@@ -897,20 +950,31 @@ export async function reviseCustomOfferForRequest(
       },
       { new: true, runValidators: true, overwriteImmutable: true },
     );
-    if (!updated) throw new AppError('The offer changed before the revision could be saved', 409, 'CUSTOM_OFFER_NOT_EDITABLE');
+    if (!updated)
+      throw new AppError(
+        'The offer changed before the revision could be saved',
+        409,
+        'CUSTOM_OFFER_NOT_EDITABLE',
+      );
     replaced = true;
     const latestRequest = await Message.findOne({
       _id: request._id,
       customRequestStatus: 'changes_requested',
     });
-    if (!latestRequest) throw new AppError('The request changed before the revision was sent', 409, 'CUSTOM_REQUEST_TRANSITION_INVALID');
+    if (!latestRequest)
+      throw new AppError(
+        'The request changed before the revision was sent',
+        409,
+        'CUSTOM_REQUEST_TRANSITION_INVALID',
+      );
     latestRequest.customRequestStatus = 'offer_created';
     latestRequest.status = 'quoted';
     const reviewUrl = new URL(
       `/account/custom-requests?request=${encodeURIComponent(request._id.toString())}`,
       env.CLIENT_URL,
     ).toString();
-    const updateMessage = 'The studio has updated your private mockup and offer. Review the new design and agreed details; you can pay securely if you are happy, or request another change.';
+    const updateMessage =
+      'The studio has updated your private mockup and offer. Review the new design and agreed details; you can pay securely if you are happy, or request another change.';
     const emailSent = customer.emailVerified
       ? await sendSafely({
           to: customer.email,
@@ -923,18 +987,28 @@ export async function reviseCustomOfferForRequest(
       status: 'offer_created',
       message: updateMessage,
       author: actor._id,
-      notificationStatus: customer.emailVerified ? (emailSent ? 'sent' : 'failed') : 'not_verified',
+      notificationStatus: customer.emailVerified
+        ? emailSent
+          ? 'sent'
+          : 'failed'
+        : 'not_verified',
       createdAt: new Date(),
     });
     await latestRequest.save();
     const result = await getAdminCustomOfferForRequest(requestId);
-    if (!result) throw new AppError('The revised offer could not be loaded', 500, 'CUSTOM_OFFER_READ_FAILED');
+    if (!result)
+      throw new AppError(
+        'The revised offer could not be loaded',
+        500,
+        'CUSTOM_OFFER_READ_FAILED',
+      );
 
     await ArtworkAsset.updateOne(
       { _id: offer.image, customOffer: offer._id },
       { $unset: { customOffer: 1 } },
     );
-    if (offer.image) await deleteArtwork(offer.image.toString(), { user: customer });
+    if (offer.image)
+      await deleteArtwork(offer.image.toString(), { user: customer });
     await Product.deleteOne({ _id: currentProduct._id });
     await logAuditEvent({
       actor,
@@ -948,7 +1022,10 @@ export async function reviseCustomOfferForRequest(
     if (!replaced) {
       await Product.deleteOne({ _id: product._id });
       if (artworkId) {
-        await ArtworkAsset.updateOne({ _id: artworkId, customOffer: offer._id }, { $unset: { customOffer: 1 } });
+        await ArtworkAsset.updateOne(
+          { _id: artworkId, customOffer: offer._id },
+          { $unset: { customOffer: 1 } },
+        );
         await deleteArtwork(artworkId, { user: customer });
       }
     }
@@ -1200,7 +1277,10 @@ function assertPrivateOfferOrderMatchesOffer(
     }>;
   },
 ): void {
-  if (order.customOffer && order.customOffer.toString() !== offer._id.toString()) {
+  if (
+    order.customOffer &&
+    order.customOffer.toString() !== offer._id.toString()
+  ) {
     throw new AppError(
       'Private offer order does not match the offer',
       409,
@@ -1258,7 +1338,10 @@ function assertPrivateOfferOrderMatchesOffer(
       'CUSTOM_OFFER_PRICE_MISMATCH',
     );
   }
-  if ((order.currency ?? offer.currency).toUpperCase() !== offer.currency.toUpperCase()) {
+  if (
+    (order.currency ?? offer.currency).toUpperCase() !==
+    offer.currency.toUpperCase()
+  ) {
     throw new AppError(
       'Private offer order currency does not match the agreed currency',
       409,

@@ -43,6 +43,7 @@ describe('Web application security headers and request guards', () => {
   it('issues and verifies a signed double-submit CSRF token', async () => {
     const issued = await request(app).get('/api/auth/csrf');
     expect(issued.status).toBe(200);
+    expect(issued.headers['cache-control']).toBe('no-store, private');
     const token = issued.body.data.csrfToken as string;
     expect(token).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
     const cookie = issued.headers['set-cookie'];
@@ -51,6 +52,13 @@ describe('Web application security headers and request guards', () => {
       value.startsWith('daintyCsrfToken='),
     );
     expect(csrfCookie).not.toMatch(/;\s*HttpOnly/i);
+
+    const reused = await request(app)
+      .get('/api/auth/csrf')
+      .set('Cookie', csrfCookie?.split(';')[0] ?? '');
+    expect(reused.status).toBe(200);
+    expect(reused.body.data.csrfToken).toBe(token);
+    expect(reused.headers['set-cookie']).toBeUndefined();
 
     const accepted = await request(app)
       .post('/api/auth/login')

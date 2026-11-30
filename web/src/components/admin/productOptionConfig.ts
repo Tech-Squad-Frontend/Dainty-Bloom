@@ -39,3 +39,31 @@ export const OPTION_LABELS: Record<string, string> = {
   edgeStyle: 'Edge style',
   finish: 'Finish',
 };
+
+const OPTION_COLOR_HEX: Readonly<Record<string, string>> = {
+  beige: '#F5F5DC',
+  black: '#000000',
+  blue: '#0000FF',
+  brown: '#A52A2A',
+  cyan: '#00FFFF',
+  gold: '#FFD700',
+  gray: '#808080',
+  green: '#008000',
+  grey: '#808080',
+  lime: '#00FF00',
+  magenta: '#FF00FF',
+  maroon: '#800000',
+  navy: '#000080',
+  orange: '#FFA500',
+  pink: '#FFC0CB',
+  purple: '#800080',
+  red: '#FF0000',
+  silver: '#C0C0C0',
+  teal: '#008080',
+  white: '#FFFFFF',
+  yellow: '#FFFF00',
+};
+
+export function inferOptionColorHex(label: string): string | undefined {
+  return OPTION_COLOR_HEX[label.trim().toLowerCase()];
+}

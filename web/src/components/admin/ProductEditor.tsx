@@ -16,6 +16,7 @@ import {
   CircleAlert,
   ExternalLink,
   Plus,
+  X,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ import {
   PRINT_TECHNIQUES,
   PRODUCT_TYPE_OPTION_KEYS,
   PRODUCT_TYPE_OPTIONS,
+  inferOptionColorHex,
 } from '@/components/admin/productOptionConfig';
 import {
   Button,
@@ -353,6 +355,10 @@ function slugify(value: string) {
     .replace(/^-|-$/g, '');
 }
 
+function isColorOptionKey(key: string): boolean {
+  return key === 'color' || key === 'colour';
+}
+
 function omitMedia(input: ProductWriteInput): Omit<ProductWriteInput, 'media'> {
   const { media: _media, ...product } = input;
   void _media;
@@ -466,12 +472,10 @@ export function ProductEditor({ productId }: { productId?: string }) {
     queryKey: ['admin-product', productId],
     queryFn: () => api.adminProduct(productId!),
     enabled: Boolean(productId),
-    retry: false,
   });
   const categories = useQuery({
     queryKey: canWrite ? ['admin-categories'] : ['categories'],
     queryFn: canWrite ? api.adminCategories : api.categories,
-    retry: false,
     enabled: can('products:read'),
   });
   const savedProduct = createdProduct ?? productQuery.data ?? undefined;
@@ -809,14 +813,35 @@ export function ProductEditor({ productId }: { productId?: string }) {
     setValue('optionGroups', groups, { shouldDirty: true });
   }
 
-  function addOptionValue(groupIndex: number) {
+  function addOptionValue(groupIndex: number, label: string): boolean {
     const current = optionGroups[groupIndex];
+    const cleanLabel = label.trim();
+    const value = slugify(cleanLabel);
+    if (!cleanLabel || !value || current.values.length >= 100) return false;
+    if (
+      current.values.some(
+        (option) => option.value.trim().toLowerCase() === value.toLowerCase(),
+      )
+    ) {
+      return false;
+    }
+
+    const hex = isColorOptionKey(current.key)
+      ? inferOptionColorHex(cleanLabel)
+      : undefined;
     updateOptionGroup(groupIndex, {
       values: [
         ...current.values,
-        { label: '', value: '', priceModifierMinor: 0, isAvailable: true },
+        {
+          label: cleanLabel,
+          value,
+          priceModifierMinor: 0,
+          isAvailable: true,
+          ...(hex ? { hex } : {}),
+        },
       ],
     });
+    return true;
   }
 
   function productPayload(
@@ -1176,6 +1201,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
     if (saveInFlightRef.current) return;
     navigateAfterUploadsRef.current = false;
     saveInFlightRef.current = true;
+    const formSnapshotAtSubmit = JSON.stringify(getValues());
     setServerError('');
     setSaveNotice('');
     try {
@@ -1195,7 +1221,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
         );
         setCreatedProduct(product);
         queryClient.setQueryData(['admin-product', product._id], product);
-        if (JSON.stringify(getValues()) === JSON.stringify(valuesToSave)) {
+        if (JSON.stringify(getValues()) === formSnapshotAtSubmit) {
           reset(toFormValues(product));
         }
       }
@@ -1237,6 +1263,9 @@ export function ProductEditor({ productId }: { productId?: string }) {
         setSaveNotice(
           `Product details saved. ${savedImageCount} image${savedImageCount === 1 ? '' : 's'} saved.`,
         );
+      }
+      if (!isNewProductEditorRef.current && remainingImageCount === 0) {
+        router.replace('/admin/products');
       }
     } catch (error) {
       if (error instanceof ApiError && error.code === 'SKU_ALREADY_EXISTS') {
@@ -2346,7 +2375,12 @@ export function ProductEditor({ productId }: { productId?: string }) {
             <div className="admin-option-add">
               {profileAllowedOptionKeys
                 .filter(
-                  (key) => !optionGroups.some((group) => group.key === key),
+                  (key) =>
+                    !optionGroups.some(
+                      (group) =>
+                        group.key === key ||
+                        (isColorOptionKey(group.key) && isColorOptionKey(key)),
+                    ),
                 )
                 .map((key) => (
                   <Button
@@ -2378,7 +2412,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
                   onValueChange={(valueIndex, changes) =>
                     updateOptionValue(groupIndex, valueIndex, changes)
                   }
-                  onAddValue={() => addOptionValue(groupIndex)}
+                  onAddValue={(label) => addOptionValue(groupIndex, label)}
                   onRemove={() =>
                     setValue(
                       'optionGroups',
@@ -2403,8 +2437,8 @@ export function ProductEditor({ productId }: { productId?: string }) {
                 aria-label="Customer view preview"
               >
                 <h3>Customer view</h3>
-                {visibleOptionGroups.map((group) => (
-                  <label key={group.key}>
+                {visibleOptionGroups.map((group, groupIndex) => (
+                  <label key={`${group.key}-${groupIndex}`}>
                     {group.label}
                     <select disabled>
                       <option>Select {group.label.toLowerCase()}</option>
@@ -3510,133 +3544,215 @@ function OptionGroupEditor({
     index: number,
     value: Partial<ProductFormValues['optionGroups'][number]['values'][number]>,
   ) => void;
-  onAddValue: () => void;
+  onAddValue: (label: string) => boolean;
   onRemove: () => void;
 }) {
+  const [newValue, setNewValue] = useState('');
+  const [addError, setAddError] = useState('');
+  const isColorGroup = isColorOptionKey(group.key);
+
+  function submitNewValue() {
+    const label = newValue.trim();
+    if (!label) return;
+    if (onAddValue(label)) {
+      setNewValue('');
+      setAddError('');
+      return;
+    }
+    setAddError(
+      group.values.length >= 100
+        ? 'This group already has the maximum of 100 values.'
+        : 'Enter a unique value using letters or numbers.',
+    );
+  }
+
   return (
     <fieldset className="admin-option-group" disabled={disabled}>
       <legend>{group.label || `Option group ${groupIndex + 1}`}</legend>
-      <div className="admin-editor-fields">
-        <Select
-          label="Option key"
-          value={group.key}
-          onChange={(event) =>
-            onChange({
-              key: event.target.value,
-              label: OPTION_LABELS[event.target.value] ?? event.target.value,
-            })
-          }
-        >
-          {allowedKeys.map((key) => (
-            <option value={key} key={key}>
-              {OPTION_LABELS[key] ?? key}
-            </option>
-          ))}
-        </Select>
-        <Input
-          label="Display label"
-          value={group.label}
-          onChange={(event) => onChange({ label: event.target.value })}
-        />
-        <Switch
-          label="Required"
-          checked={group.required}
-          onChange={(required) => onChange({ required })}
-        />
-      </div>
-      {group.values.map((value, valueIndex) => (
-        <div className="admin-option-value" key={valueIndex}>
-          <Input
-            label="Customer label"
-            value={value.label}
-            onChange={(event) => {
-              const text = event.target.value;
-              onValueChange(valueIndex, {
-                label: text,
-                ...(!value.value || value.value === slugify(value.label)
-                  ? { value: slugify(text) }
-                  : {}),
-              });
-            }}
-          />
-          <Input
-            label="Stored value"
-            value={value.value}
+      <details className="admin-option-group__settings">
+        <summary>Group settings</summary>
+        <div className="admin-editor-fields">
+          <Select
+            label="Option key"
+            value={group.key}
             onChange={(event) =>
-              onValueChange(valueIndex, { value: event.target.value })
-            }
-          />
-          <MoneyInput
-            label="Price modifier"
-            currency={currency}
-            valueMinor={value.priceModifierMinor}
-            onChange={(priceModifierMinor) =>
-              onValueChange(valueIndex, {
-                priceModifierMinor: priceModifierMinor ?? 0,
-              })
-            }
-          />
-          {group.key === 'color' || group.key === 'colour' ? (
-            <label className="field">
-              <span className="field-label">Colour swatch</span>
-              <span className="admin-color-input">
-                <input
-                  type="color"
-                  value={
-                    /^#[0-9a-f]{6}$/i.test(value.hex ?? '')
-                      ? value.hex
-                      : '#ffffff'
-                  }
-                  aria-label="Option colour swatch"
-                  onChange={(event) =>
-                    onValueChange(valueIndex, { hex: event.target.value })
-                  }
-                />
-                <span>{value.label || 'No label'}</span>
-              </span>
-            </label>
-          ) : null}
-          <Input
-            label="SKU suffix (optional)"
-            maxLength={32}
-            value={value.skuSuffix ?? ''}
-            onChange={(event) =>
-              onValueChange(valueIndex, { skuSuffix: event.target.value })
-            }
-          />
-          <Switch
-            label="Available"
-            checked={value.isAvailable}
-            onChange={(isAvailable) =>
-              onValueChange(valueIndex, { isAvailable })
-            }
-          />
-          <Button
-            type="button"
-            variant="danger"
-            size="sm"
-            onClick={() =>
               onChange({
-                values: group.values.filter((_, index) => index !== valueIndex),
+                key: event.target.value,
+                label: OPTION_LABELS[event.target.value] ?? event.target.value,
               })
             }
           >
-            Remove value
+            {allowedKeys.map((key) => (
+              <option value={key} key={key}>
+                {OPTION_LABELS[key] ?? key}
+              </option>
+            ))}
+          </Select>
+          <Input
+            label="Display label"
+            value={group.label}
+            onChange={(event) => onChange({ label: event.target.value })}
+          />
+          <Switch
+            label="Required"
+            checked={group.required}
+            onChange={(required) => onChange({ required })}
+          />
+          <Button type="button" variant="danger" size="sm" onClick={onRemove}>
+            <Trash2 size={14} /> Remove group
           </Button>
         </div>
-      ))}
-      <div className="admin-option-group-actions">
+      </details>
+      <div
+        className="admin-option-values"
+        role="group"
+        aria-label={`${group.label} values`}
+      >
+        {group.values.map((value, valueIndex) => (
+          <div
+            className="admin-option-value-item"
+            key={`${value.value}-${valueIndex}`}
+          >
+            <details className="admin-option-value">
+              <summary className="admin-option-value__summary">
+                {isColorGroup ? (
+                  <span
+                    className="admin-option-value__swatch"
+                    style={{
+                      backgroundColor: /^#[0-9a-f]{6}$/i.test(value.hex ?? '')
+                        ? value.hex
+                        : (inferOptionColorHex(value.label) ?? '#E2E8F0'),
+                    }}
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <span>{value.label || 'Unnamed value'}</span>
+                <span className="admin-option-value__hint">Edit</span>
+              </summary>
+              <div className="admin-option-value__fields">
+                <Input
+                  label="Customer label"
+                  value={value.label}
+                  onChange={(event) => {
+                    const text = event.target.value;
+                    onValueChange(valueIndex, {
+                      label: text,
+                      ...(!value.value || value.value === slugify(value.label)
+                        ? { value: slugify(text) }
+                        : {}),
+                    });
+                  }}
+                />
+                <Input
+                  label="Stored value"
+                  value={value.value}
+                  onChange={(event) =>
+                    onValueChange(valueIndex, { value: event.target.value })
+                  }
+                />
+                <MoneyInput
+                  label="Price modifier"
+                  currency={currency}
+                  valueMinor={value.priceModifierMinor}
+                  onChange={(priceModifierMinor) =>
+                    onValueChange(valueIndex, {
+                      priceModifierMinor: priceModifierMinor ?? 0,
+                    })
+                  }
+                />
+                {isColorGroup ? (
+                  <label className="field">
+                    <span className="field-label">Colour swatch</span>
+                    <span className="admin-color-input">
+                      <input
+                        type="color"
+                        value={
+                          /^#[0-9a-f]{6}$/i.test(value.hex ?? '')
+                            ? value.hex
+                            : (inferOptionColorHex(value.label) ?? '#ffffff')
+                        }
+                        aria-label={`Colour swatch for ${value.label}`}
+                        onChange={(event) =>
+                          onValueChange(valueIndex, { hex: event.target.value })
+                        }
+                      />
+                      <span>{value.label || 'No label'}</span>
+                    </span>
+                  </label>
+                ) : null}
+                <Input
+                  label="SKU suffix (optional)"
+                  maxLength={32}
+                  value={value.skuSuffix ?? ''}
+                  onChange={(event) =>
+                    onValueChange(valueIndex, { skuSuffix: event.target.value })
+                  }
+                />
+                <Switch
+                  label="Available"
+                  checked={value.isAvailable}
+                  onChange={(isAvailable) =>
+                    onValueChange(valueIndex, { isAvailable })
+                  }
+                />
+              </div>
+            </details>
+            <button
+              type="button"
+              className="admin-option-value__remove"
+              aria-label={`Remove ${value.label || 'unnamed value'}`}
+              onClick={() =>
+                onChange({
+                  values: group.values.filter(
+                    (_, index) => index !== valueIndex,
+                  ),
+                })
+              }
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="admin-option-add-value">
+        <input
+          aria-label={`Add ${group.label} value`}
+          className="input"
+          value={newValue}
+          maxLength={120}
+          placeholder={
+            isColorGroup
+              ? 'Type a color name'
+              : `Type a ${group.label.toLowerCase()}`
+          }
+          onChange={(event) => {
+            setNewValue(event.target.value);
+            setAddError('');
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              submitNewValue();
+            }
+          }}
+        />
         <Button
           type="button"
           size="sm"
           variant="secondary"
-          onClick={onAddValue}
+          disabled={group.values.length >= 100 || !newValue.trim()}
+          onClick={submitNewValue}
         >
-          <Plus size={14} /> Add value
+          <Plus size={14} /> Add {group.label.toLowerCase()}
         </Button>
-        <Button type="button" size="sm" variant="danger" onClick={onRemove}>
-          <Trash2 size={14} /> Remove group
-        </Button>
+        {addError ? (
+          <p className="field-error" role="alert">
+            {addError}
+          </p>
+        ) : null}
+        {group.values.length >= 100 ? (
+          <p className="field-hint">Maximum 100 values per group.</p>
+        ) : null}
       </div>
     </fieldset>
   );
