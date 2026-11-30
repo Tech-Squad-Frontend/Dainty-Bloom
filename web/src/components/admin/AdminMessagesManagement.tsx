@@ -2,9 +2,19 @@
 
 import Image from 'next/image';
 import { useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Paperclip, RefreshCw } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Paperclip,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AdminStatusBadge, PageHeader } from '@/components/admin';
+import {
+  AdminConfirmDialog,
+  AdminStatusBadge,
+  PageHeader,
+} from '@/components/admin';
 import { Button, ErrorState } from '@/components/ui';
 import { AdminSearchField } from '@/components/admin/AdminSearchField';
 import { api, ApiError } from '@/lib/api/client';
@@ -217,6 +227,11 @@ export function AdminMessagesManagement() {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    subject: string;
+    type: AdminMessageType;
+  } | null>(null);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [offerBuilderOpen, setOfferBuilderOpen] = useState(false);
   const [offerStep, setOfferStep] = useState(0);
@@ -329,6 +344,16 @@ export function AdminMessagesManagement() {
           queryKey: ['customer-custom-requests'],
         }),
       ]);
+    },
+  });
+  const deleteMessage = useMutation({
+    mutationFn: (id: string) => api.deleteAdminMessage(id),
+    onSuccess: async (_result, id) => {
+      await queryClient.invalidateQueries({ queryKey: ['admin-messages'] });
+      queryClient.removeQueries({ queryKey: ['admin-message', id] });
+      setSelectedId('');
+      setMobileDetailOpen(false);
+      setDeleteTarget(null);
     },
   });
   const [replyValidationError, setReplyValidationError] = useState('');
@@ -727,6 +752,29 @@ export function AdminMessagesManagement() {
                       Request ·{' '}
                       {customRequestStatusLabel(detail.customRequestStatus)}
                     </span>
+                  ) : null}
+                  {!offerBuilderOpen && detail.customOffer ? (
+                    <span className="admin-operation-note">
+                      This request cannot be deleted while its private offer
+                      exists.
+                    </span>
+                  ) : !offerBuilderOpen ? (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      disabled={deleteMessage.isPending}
+                      onClick={() =>
+                        setDeleteTarget({
+                          id: detail.id,
+                          subject: detail.subject,
+                          type: detail.type,
+                        })
+                      }
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                      Delete
+                    </Button>
                   ) : null}
                 </div>
               </header>
@@ -1508,6 +1556,34 @@ export function AdminMessagesManagement() {
           )}
         </section>
       </div>
+      <AdminConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleteMessage.isPending) setDeleteTarget(null);
+        }}
+        onConfirm={() => {
+          if (deleteTarget && !deleteMessage.isPending) {
+            deleteMessage.mutate(deleteTarget.id);
+          }
+        }}
+        title={
+          deleteTarget?.type === 'custom_3d_request'
+            ? 'Delete custom request?'
+            : 'Delete message?'
+        }
+      >
+        <>
+          This permanently removes “{deleteTarget?.subject ?? 'this message'}”
+          and its unreferenced private attachment.
+          {deleteMessage.isError ? (
+            <span className="admin-operation-error" role="alert">
+              {deleteMessage.error instanceof ApiError
+                ? deleteMessage.error.message
+                : 'The message could not be deleted.'}
+            </span>
+          ) : null}
+        </>
+      </AdminConfirmDialog>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import { env } from '../config/env';
-import { User, type IUser } from '../models/User';
+import { StaffControl, User, type IUser } from '../models';
 import { AppError } from '../utils/AppError';
 import { hashSecurityToken } from '../utils/mfa';
 import { logAuditEvent } from './audit.service';
@@ -64,19 +64,30 @@ export async function verifyEmailToken(
       emailVerificationExpiresAt: { $gt: new Date() },
     },
     {
-      $set: { emailVerified: true },
+      $set: { emailVerified: true, staffInvitationPending: false },
       $unset: {
         emailVerificationTokenHash: 1,
         emailVerificationExpiresAt: 1,
       },
     },
-    { new: true },
-  );
+    { new: false },
+  ).select('+staffInvitationPending');
   if (!user) {
     throw new AppError(
       'Verification token is invalid or expired',
       400,
       'INVALID_EMAIL_VERIFICATION_TOKEN',
+    );
+  }
+  if (
+    user.role === 'admin' &&
+    user.accountState === 'active' &&
+    user.staffInvitationPending
+  ) {
+    await StaffControl.updateOne(
+      { _id: 'active_admin_count' },
+      { $inc: { activeAdminCount: 1 } },
+      { upsert: true },
     );
   }
   await logAuditEvent({

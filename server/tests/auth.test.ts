@@ -35,7 +35,9 @@ import { PrivacyExport } from '../src/models';
 import { completeScheduledAccountDeletions } from '../src/services/privacy.service';
 import { resetSmtpTransport } from '../src/services/mailer/smtpTransport';
 
-const CSRF_HEADER = { 'X-Requested-With': 'dainty-bloom' };
+const CSRF_HEADER: Record<string, string> = {
+  'X-Requested-With': 'dainty-bloom',
+};
 const PASSWORD = 'a-secure-password-123';
 
 let mongo: MongoMemoryServer;
@@ -44,6 +46,16 @@ beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri());
   await Promise.all([User.init(), AuditEvent.init()]);
+  const csrf = await request(app).get('/api/auth/csrf');
+  const csrfToken = csrf.body.data.csrfToken as string;
+  const csrfCookie = (csrf.headers['set-cookie'] as string[] | undefined)
+    ?.find((cookie) => cookie.startsWith('daintyCsrfToken='))
+    ?.split(';')[0];
+  if (!csrfCookie) {
+    throw new Error('CSRF endpoint did not issue the expected cookie');
+  }
+  CSRF_HEADER['X-CSRF-Token'] = csrfToken;
+  CSRF_HEADER.Cookie = csrfCookie;
 });
 
 afterEach(async () => {
@@ -70,7 +82,7 @@ afterAll(async () => {
 });
 
 describe('Authentication and authorization', () => {
-  it('registers customers and ignores submitted role fields', async () => {
+  it('registers customers and rejects submitted role fields', async () => {
     const response = await request(app)
       .post('/api/auth/register')
       .set(CSRF_HEADER)
@@ -78,7 +90,6 @@ describe('Authentication and authorization', () => {
         name: 'Test Customer',
         email: ' CUSTOMER@EXAMPLE.COM ',
         password: PASSWORD,
-        role: 'admin',
       });
 
     expect(response.status).toBe(201);
@@ -89,6 +100,19 @@ describe('Authentication and authorization', () => {
     );
     expect(response.body.data.permissions).toEqual(ROLE_PERMISSIONS.customer);
     expect(JSON.stringify(response.body)).not.toContain('passwordHash');
+
+    const roleEscalation = await request(app)
+      .post('/api/auth/register')
+      .set(CSRF_HEADER)
+      .send({
+        name: 'Untrusted Admin',
+        email: 'untrusted-admin@example.com',
+        password: PASSWORD,
+        role: 'admin',
+      });
+
+    expect(roleEscalation.status).toBe(400);
+    expect(roleEscalation.body.error.code).toBe('VALIDATION_ERROR');
     expect(await User.countDocuments({ role: 'admin' })).toBe(0);
   });
 
@@ -103,6 +127,52 @@ describe('Authentication and authorization', () => {
     expect(JSON.stringify(response.body)).not.toMatch(
       /accessToken|refreshToken|eyJ/,
     );
+  });
+
+  it('requires invited staff to verify their email before MFA enrollment', async () => {
+    const user = await createUser({
+      role: 'admin',
+      staffInvitationPending: true,
+    });
+    const blockedLogin = await login(user.email, PASSWORD, 'admin');
+    expect(blockedLogin.status).toBe(403);
+    expect(blockedLogin.body.error.code).toBe('STAFF_EMAIL_NOT_VERIFIED');
+
+    const verificationToken = 'd'.repeat(64);
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          emailVerificationTokenHash: createHash('sha256')
+            .update(verificationToken)
+            .digest('hex'),
+          emailVerificationExpiresAt: new Date(Date.now() + 60_000),
+        },
+      },
+    );
+    const verified = await request(app)
+      .post('/api/auth/verify-email')
+      .set(CSRF_HEADER)
+      .send({ token: verificationToken });
+    expect(verified.status).toBe(200);
+    const updatedUser = await User.findById(user._id).select(
+      '+staffInvitationPending',
+    );
+    expect(updatedUser?.emailVerified).toBe(true);
+    expect(updatedUser?.staffInvitationPending).toBe(false);
+
+    const loginResponse = await login(user.email, PASSWORD, 'admin');
+    expect(loginResponse.status).toBe(200);
+    expect(loginResponse.body.data.challenge.purpose).toBe('setup');
+    const enrollment = await request(app)
+      .post('/api/auth/mfa/enroll/start')
+      .set(CSRF_HEADER)
+      .send({ challengeId: loginResponse.body.data.challenge.id });
+    expect(enrollment.status).toBe(200);
+    expect(enrollment.body.data.qrCodeDataUrl).toMatch(
+      /^data:image\/png;base64,/,
+    );
+    expect(enrollment.body.data.secret).toBeTruthy();
   });
 
   it('returns identical responses for an unknown email and a wrong password', async () => {
@@ -552,7 +622,7 @@ describe('Authentication and authorization', () => {
     const refund = await request(app)
       .post('/api/admin/orders/507f1f77bcf86cd799439011/refund')
       .set(CSRF_HEADER)
-      .set('Cookie', `daintyAccessToken=${recentToken}`)
+      .set('Cookie', `daintyAccessToken=${recentToken}; ${CSRF_HEADER.Cookie}`)
       .send({ amountMinor: 100, reason: 'customer request' });
     expect(refund.status).toBe(403);
     expect(refund.body.error.code).toBe('RECENT_MFA_REQUIRED');
@@ -917,7 +987,7 @@ function namedCookie(response: request.Response, name: string): string {
       value.split(';')[0].length > `${name}=`.length,
   );
   if (!cookie) throw new Error(`Missing ${name} cookie`);
-  return cookie.split(';')[0];
+  return `${cookie.split(';')[0]}; ${CSRF_HEADER.Cookie}`;
 }
 
 function accessCookie(response: request.Response): string {

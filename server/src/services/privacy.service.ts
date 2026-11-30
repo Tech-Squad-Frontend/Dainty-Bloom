@@ -232,8 +232,7 @@ export async function requestAccountDeletion(
     );
   }
   const scheduledAt = new Date(
-    Date.now() +
-      env.ACCOUNT_DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000,
+    Date.now() + env.ACCOUNT_DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000,
   );
   stored.deletionStatus = 'requested';
   stored.deletionRequestedAt = new Date();
@@ -278,15 +277,12 @@ export async function cancelAccountDeletionByCredentials(
   ip?: string,
 ): Promise<boolean> {
   const user = await User.findById(
-    (
-      await User.findOne({ email: email.toLowerCase() }).select(
-        '_id',
-      )
-    )?._id,
+    (await User.findOne({ email: email.toLowerCase() }).select('_id'))?._id,
   ).select('+passwordHash');
   if (!user) return false;
   const bcrypt = await import('bcryptjs');
-  if (!(await bcrypt.default.compare(password, user.passwordHash))) return false;
+  if (!(await bcrypt.default.compare(password, user.passwordHash)))
+    return false;
   if (user.deletionStatus !== 'requested') return false;
   user.deletionStatus = 'none';
   user.deletionRequestedAt = undefined;
@@ -304,6 +300,38 @@ export async function cancelAccountDeletionByCredentials(
   return true;
 }
 
+export async function deleteCustomerAccountByAdmin(
+  id: string,
+  actor: IUser,
+  ip?: string,
+): Promise<void> {
+  const user = await User.findOne({
+    _id: id,
+    role: 'customer',
+    deletionStatus: { $ne: 'completed' },
+  }).select(
+    '+passwordHash +emailVerificationTokenHash +passwordResetTokenHash +mfaSecretEncrypted +mfaRecoveryCodes',
+  );
+  if (!user)
+    throw new AppError('Customer not found', 404, 'CUSTOMER_NOT_FOUND');
+
+  const requestedAt = new Date();
+  user.deletionStatus = 'requested';
+  user.deletionRequestedAt = requestedAt;
+  user.deletionScheduledAt = requestedAt;
+  user.tokenVersion += 1;
+  await user.save();
+  await completeAccountDeletion(user);
+  await logAuditEvent({
+    actor,
+    action: 'privacy.account_deletion_admin_completed',
+    targetType: 'User',
+    targetId: user._id.toString(),
+    ip,
+    metadata: { financialRecordsRetained: true },
+  });
+}
+
 export async function completeScheduledAccountDeletions(): Promise<{
   completed: number;
 }> {
@@ -315,90 +343,93 @@ export async function completeScheduledAccountDeletions(): Promise<{
   );
   let completed = 0;
   for (const user of users) {
-    await Cart.deleteMany({ user: user._id });
-    await Wishlist.deleteMany({ user: user._id });
-    await Subscriber.deleteMany({ email: user.email });
-    await CustomOffer.updateMany(
-      { customer: user._id, status: { $in: ['available', 'reserved'] } },
-      {
-        $set: {
-          status: 'cancelled',
-          cancelledAt: new Date(),
-          cancellationReason: 'Account deletion completed',
-        },
-      },
-    );
-
-    await Message.updateMany(
-      { customerId: user._id },
-      {
-        $set: {
-          customerId: undefined,
-          name: 'Deleted Customer',
-          email: `deleted-${user._id.toString()}@example.invalid`,
-          body: '[Personal customer content removed]',
-          requestDetails: undefined,
-          customRequestResponses: [],
-          replies: [],
-        },
-      },
-    );
-
-    const terminalStatuses = ['completed', 'cancelled'];
-    const activeOrderIds = (
-      await Order.find({
-        user: user._id,
-        status: { $nin: terminalStatuses },
-      })
-        .select('_id')
-        .lean()
-    ).map((order) => order._id);
-    const artwork = await ArtworkAsset.find({
-      owner: user._id,
-    }).select('+storageKey');
-    for (const asset of artwork) {
-      if (
-        asset.order &&
-        activeOrderIds.some((id) => id.toString() === asset.order?.toString())
-      ) {
-        asset.owner = undefined;
-        await asset.save();
-        continue;
-      }
-      await deleteArtworkAsset(asset);
-    }
-
-    const deletedMarker = `deleted-${user._id.toString()}@example.invalid`;
-    user.name = 'Deleted Customer';
-    user.email = deletedMarker;
-    user.phone = undefined;
-    user.addresses = [];
-    user.passwordHash = await randomPasswordHash();
-    user.accountState = 'suspended';
-    user.emailVerified = false;
-    user.failedLoginAttempts = 0;
-    user.lockUntil = undefined;
-    user.passwordResetTokenHash = undefined;
-    user.passwordResetExpiresAt = undefined;
-    user.emailVerificationTokenHash = undefined;
-    user.emailVerificationExpiresAt = undefined;
-    user.mfaEnabled = false;
-    user.mfaSecretEncrypted = undefined;
-    user.mfaRecoveryCodes = [];
-    user.recentMfaExpiresAt = undefined;
-    user.deletionStatus = 'completed';
-    user.tokenVersion += 1;
-    await user.save();
-    await logAuditEvent({
-      actorRole: 'system',
-      action: 'privacy.account_deletion_completed',
-      targetType: 'User',
-      targetId: user._id.toString(),
-      metadata: { financialRecordsRetained: true },
-    });
+    await completeAccountDeletion(user);
     completed += 1;
   }
   return { completed };
+}
+
+async function completeAccountDeletion(user: IUser): Promise<void> {
+  await Cart.deleteMany({ user: user._id });
+  await Wishlist.deleteMany({ user: user._id });
+  await Subscriber.deleteMany({ email: user.email });
+  await CustomOffer.updateMany(
+    { customer: user._id, status: { $in: ['available', 'reserved'] } },
+    {
+      $set: {
+        status: 'cancelled',
+        cancelledAt: new Date(),
+        cancellationReason: 'Account deletion completed',
+      },
+    },
+  );
+
+  await Message.updateMany(
+    { customerId: user._id },
+    {
+      $set: {
+        customerId: undefined,
+        name: 'Deleted Customer',
+        email: `deleted-${user._id.toString()}@example.invalid`,
+        body: '[Personal customer content removed]',
+        requestDetails: undefined,
+        customRequestResponses: [],
+        replies: [],
+      },
+    },
+  );
+
+  const terminalStatuses = ['completed', 'cancelled'];
+  const activeOrderIds = (
+    await Order.find({
+      user: user._id,
+      status: { $nin: terminalStatuses },
+    })
+      .select('_id')
+      .lean()
+  ).map((order) => order._id);
+  const artwork = await ArtworkAsset.find({
+    owner: user._id,
+  }).select('+storageKey');
+  for (const asset of artwork) {
+    if (
+      asset.order &&
+      activeOrderIds.some((id) => id.toString() === asset.order?.toString())
+    ) {
+      asset.owner = undefined;
+      await asset.save();
+      continue;
+    }
+    await deleteArtworkAsset(asset);
+  }
+
+  user.name = 'Deleted Customer';
+  user.email = `deleted-${user._id.toString()}@example.invalid`;
+  user.phone = undefined;
+  user.addresses = [];
+  user.passwordHash = await randomPasswordHash();
+  user.accountState = 'suspended';
+  user.emailVerified = false;
+  user.failedLoginAttempts = 0;
+  user.lockUntil = undefined;
+  user.passwordResetTokenHash = undefined;
+  user.passwordResetExpiresAt = undefined;
+  user.emailVerificationTokenHash = undefined;
+  user.emailVerificationExpiresAt = undefined;
+  user.mfaEnabled = false;
+  user.mfaSecretEncrypted = undefined;
+  user.mfaRecoveryCodes = [];
+  user.recentMfaExpiresAt = undefined;
+  user.deletionStatus = 'completed';
+  user.tokenVersion += 1;
+  await user.save();
+  await logAuditEvent({
+    actorRole: 'system',
+    action: 'privacy.account_deletion_completed',
+    targetType: 'User',
+    targetId: user._id.toString(),
+    metadata: { financialRecordsRetained: true },
+  });
 }
 
 export async function cleanupPrivacyRetention(): Promise<{
@@ -422,8 +453,14 @@ export async function cleanupPrivacyRetention(): Promise<{
     now.getTime() - env.GUEST_SESSION_RETENTION_DAYS * 24 * 60 * 60 * 1000,
   );
   await Promise.all([
-    Cart.deleteMany({ sessionId: { $exists: true }, updatedAt: { $lt: guestCutoff } }),
-    Wishlist.deleteMany({ sessionId: { $exists: true }, updatedAt: { $lt: guestCutoff } }),
+    Cart.deleteMany({
+      sessionId: { $exists: true },
+      updatedAt: { $lt: guestCutoff },
+    }),
+    Wishlist.deleteMany({
+      sessionId: { $exists: true },
+      updatedAt: { $lt: guestCutoff },
+    }),
   ]);
 
   await User.updateMany(
@@ -472,7 +509,10 @@ function resolveExportPath(storageKey: string): string {
 
 async function randomPasswordHash(): Promise<string> {
   const bcrypt = await import('bcryptjs');
-  return bcrypt.default.hash(randomBytes(48).toString('base64url'), env.BCRYPT_COST);
+  return bcrypt.default.hash(
+    randomBytes(48).toString('base64url'),
+    env.BCRYPT_COST,
+  );
 }
 
 function durationToMs(duration: string): number {

@@ -8,13 +8,14 @@ import type { IUser } from '../models/User';
 import { AppError } from '../utils/AppError';
 import { logAuditEvent } from './audit.service';
 import { requestPasswordReset } from './auth.service';
+import { issueEmailVerification } from './emailVerification.service';
 
 export async function listStaff(page: number, limit: number) {
   const filter = { role: { $ne: 'customer' as const } };
   const [items, total] = await Promise.all([
     User.find(filter)
       .select(
-        'name email role accountState emailVerified lastLoginAt createdAt updatedAt',
+        'name email role accountState emailVerified lastLoginAt createdAt updatedAt +staffInvitationPending',
       )
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
@@ -30,6 +31,7 @@ export async function listStaff(page: number, limit: number) {
       role: user.role,
       accountState: user.accountState,
       emailVerified: user.emailVerified,
+      invitationPending: user.staffInvitationPending || !user.emailVerified,
       lastLoginAt: user.lastLoginAt ?? null,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
@@ -63,15 +65,11 @@ export async function createStaff(
     role: input.role,
     accountState: 'active',
     emailVerified: false,
+    staffInvitationPending: true,
   });
-  if (input.role === 'admin') {
-    await StaffControl.updateOne(
-      { _id: ADMIN_CONTROL_ID },
-      { $inc: { activeAdminCount: 1 } },
-    );
-  }
   try {
     await requestPasswordReset(user.email);
+    await issueEmailVerification(user);
   } catch (error) {
     await user.deleteOne();
     if (input.role === 'admin') {
@@ -100,7 +98,10 @@ export async function updateStaff(
   },
   actor: IUser,
 ) {
-  const target = await User.findOne({ _id: id, role: { $ne: 'customer' } });
+  const target = await User.findOne({
+    _id: id,
+    role: { $ne: 'customer' },
+  }).select('+staffInvitationPending');
   if (!target)
     throw new AppError('Staff member not found', 404, 'STAFF_NOT_FOUND');
   const roleChanges = input.role !== undefined && input.role !== target.role;
@@ -113,9 +114,12 @@ export async function updateStaff(
       'SELF_STAFF_CHANGE_FORBIDDEN',
     );
   }
-  const removingActiveAdmin =
+  const targetIsCountedAdmin =
     target.role === 'admin' &&
     target.accountState === 'active' &&
+    !target.staffInvitationPending;
+  const removingActiveAdmin =
+    targetIsCountedAdmin &&
     ((input.role !== undefined && input.role !== 'admin') ||
       input.accountState === 'suspended');
   const nextRole = input.role ?? target.role;
@@ -123,7 +127,8 @@ export async function updateStaff(
   const addingActiveAdmin =
     nextRole === 'admin' &&
     nextState === 'active' &&
-    !(target.role === 'admin' && target.accountState === 'active');
+    !target.staffInvitationPending &&
+    !targetIsCountedAdmin;
   if (removingActiveAdmin) {
     await ensureAdminCount();
     const reserved = await StaffControl.findOneAndUpdate(
@@ -172,6 +177,32 @@ export async function updateStaff(
     metadata: { changedFields: Object.keys(input) },
   });
   return safeStaff(target);
+}
+
+/** Permanently removes an unverified staff invitation and audits the action. */
+export async function deleteStaffInvitation(
+  id: string,
+  actor: IUser,
+): Promise<void> {
+  const deleted = await User.findOneAndDelete({
+    _id: id,
+    role: { $ne: 'customer' },
+    emailVerified: false,
+  });
+  if (!deleted) {
+    throw new AppError(
+      'Pending staff invitation not found',
+      404,
+      'STAFF_INVITE_NOT_FOUND',
+    );
+  }
+  await logAuditEvent({
+    actor,
+    action: 'staff.invitation_deleted',
+    targetType: 'User',
+    targetId: deleted._id.toString(),
+    metadata: { role: deleted.role },
+  });
 }
 
 export async function listAuditEvents(query: {
@@ -228,6 +259,7 @@ function safeStaff(user: IUser) {
     role: user.role,
     accountState: user.accountState,
     emailVerified: user.emailVerified,
+    invitationPending: user.staffInvitationPending || !user.emailVerified,
     lastLoginAt: user.lastLoginAt ?? null,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
@@ -254,6 +286,7 @@ async function ensureAdminCount(): Promise<void> {
   const activeAdminCount = await User.countDocuments({
     role: 'admin',
     accountState: 'active',
+    staffInvitationPending: { $ne: true },
   });
   try {
     await StaffControl.create({ _id: ADMIN_CONTROL_ID, activeAdminCount });

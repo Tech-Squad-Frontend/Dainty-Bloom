@@ -512,6 +512,54 @@ describe('admin operational workflows', () => {
     expect(JSON.stringify(detail.body.data)).not.toContain('tokenVersion');
   });
 
+  it('lets an admin remove customer data while retaining linked order records', async () => {
+    const cookie = await signIn('admin');
+    const customer = await User.create({
+      name: 'Customer To Delete',
+      email: 'delete-customer@example.test',
+      passwordHash: await bcrypt.hash(PASSWORD, env.BCRYPT_COST),
+    });
+    const order = await createOrder('completed');
+    order.user = customer._id;
+    await order.save();
+
+    const response = await request(app)
+      .delete(`/api/admin/customers/${customer._id}`)
+      .set('Cookie', cookie)
+      .set(CSRF_HEADER);
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual({ deleted: true });
+
+    const storedCustomer = await User.findById(customer._id).select(
+      '+deletionStatus',
+    );
+    expect(storedCustomer).toMatchObject({
+      name: 'Deleted Customer',
+      email: `deleted-${customer._id.toString()}@example.invalid`,
+      accountState: 'suspended',
+      deletionStatus: 'completed',
+    });
+    expect(
+      await Order.exists({ _id: order._id, user: customer._id }),
+    ).not.toBeNull();
+
+    const list = await request(app)
+      .get('/api/admin/customers')
+      .set('Cookie', cookie);
+    expect(list.status).toBe(200);
+    expect(
+      list.body.data.items.some(
+        (item: { _id: string }) => item._id === customer._id.toString(),
+      ),
+    ).toBe(false);
+
+    const detail = await request(app)
+      .get(`/api/admin/customers/${customer._id}`)
+      .set('Cookie', cookie);
+    expect(detail.status).toBe(404);
+  });
+
   it('returns stable order and item identifiers for production updates', async () => {
     const cookie = await signIn('admin');
     const order = await createOrder('in_printing');
@@ -826,6 +874,68 @@ describe('admin operational workflows', () => {
     expect(response.body.error.code).toBe('SELF_STAFF_CHANGE_FORBIDDEN');
   });
 
+  it('creates staff invitations with password setup and email verification pending', async () => {
+    const { cookie } = await signInWithIdentity('admin');
+    env.NODE_ENV = 'development';
+    const response = await request(app)
+      .post('/api/admin/staff')
+      .set('Cookie', cookie)
+      .set(CSRF_HEADER)
+      .send({
+        name: 'Invited Staff',
+        email: 'invited-staff@example.test',
+        role: 'admin',
+      });
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.staff).toMatchObject({
+      email: 'invited-staff@example.test',
+      role: 'admin',
+      emailVerified: false,
+      invitationPending: true,
+    });
+    expect(JSON.stringify(response.body)).not.toMatch(/token|password/i);
+
+    const invited = await User.findById(response.body.data.staff.id).select(
+      '+passwordResetTokenHash +emailVerificationTokenHash +staffInvitationPending',
+    );
+    expect(invited?.passwordResetTokenHash).toBeTruthy();
+    expect(invited?.emailVerificationTokenHash).toBeTruthy();
+    expect(invited?.staffInvitationPending).toBe(true);
+    const listedStaff = await request(app)
+      .get('/api/admin/staff')
+      .set('Cookie', cookie);
+    expect(listedStaff.body.data.items).toContainEqual(
+      expect.objectContaining({
+        id: response.body.data.staff.id,
+        invitationPending: true,
+      }),
+    );
+    expect(sendMailMock).toHaveBeenCalledTimes(2);
+    expect(
+      (await StaffControl.findById('active_admin_count'))?.activeAdminCount,
+    ).toBe(1);
+
+    const verificationMessage = sendMailMock.mock.calls[1]?.[0] as {
+      to: string;
+      text: string;
+    };
+    expect(verificationMessage.to).toBe('invited-staff@example.test');
+    const verificationToken = verificationMessage.text.match(
+      /verify-email\?token=([a-f0-9]+)/,
+    )?.[1];
+    expect(verificationToken).toBeTruthy();
+    const verified = await request(app)
+      .post('/api/auth/verify-email')
+      .set(CSRF_HEADER)
+      .set('Cookie', csrfCookie)
+      .send({ token: verificationToken });
+    expect(verified.status).toBe(200);
+    expect(
+      (await StaffControl.findById('active_admin_count'))?.activeAdminCount,
+    ).toBe(2);
+  });
+
   it('returns stable staff IDs for DataTable rows', async () => {
     const { cookie, userId } = await signInWithIdentity('admin');
     const response = await request(app)
@@ -840,6 +950,139 @@ describe('admin operational workflows', () => {
     expect(ids.every((id: string) => mongoose.isValidObjectId(id))).toBe(true);
     expect(new Set(ids).size).toBe(ids.length);
     expect((await User.findById(userId))?.role).toBe('admin');
+  });
+
+  it('permanently deletes a pending invitation and retains an audit event', async () => {
+    const { cookie, userId: actorId } = await signInWithIdentity('admin');
+    await StaffControl.create({
+      _id: 'active_admin_count',
+      activeAdminCount: 1,
+    });
+    const invited = await User.create({
+      name: 'Pending Admin',
+      email: 'pending-admin@example.test',
+      passwordHash: await bcrypt.hash(PASSWORD, env.BCRYPT_COST),
+      role: 'admin',
+      emailVerified: false,
+      staffInvitationPending: true,
+    });
+
+    const response = await request(app)
+      .delete(`/api/admin/staff/${invited.id}`)
+      .set('Cookie', cookie)
+      .set(CSRF_HEADER);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      success: true,
+      data: { deleted: true },
+    });
+    expect(await User.findById(invited.id)).toBeNull();
+    expect(
+      (await StaffControl.findById('active_admin_count'))?.activeAdminCount,
+    ).toBe(1);
+    expect(
+      await AuditEvent.findOne({
+        action: 'staff.invitation_deleted',
+        targetId: invited.id,
+        actor: actorId,
+      }),
+    ).not.toBeNull();
+  });
+
+  it('recognizes and deletes legacy unverified staff invitations', async () => {
+    const { cookie } = await signInWithIdentity('admin');
+    const legacyInvite = await User.create({
+      name: 'Legacy Staff Invite',
+      email: 'legacy-staff@example.test',
+      passwordHash: await bcrypt.hash(PASSWORD, env.BCRYPT_COST),
+      role: 'production',
+      emailVerified: false,
+      staffInvitationPending: false,
+    });
+
+    const listedStaff = await request(app)
+      .get('/api/admin/staff')
+      .set('Cookie', cookie);
+    expect(listedStaff.body.data.items).toContainEqual(
+      expect.objectContaining({
+        id: legacyInvite.id,
+        invitationPending: true,
+      }),
+    );
+
+    const response = await request(app)
+      .delete(`/api/admin/staff/${legacyInvite.id}`)
+      .set('Cookie', cookie)
+      .set(CSRF_HEADER);
+    expect(response.status).toBe(200);
+    expect(await User.findById(legacyInvite.id)).toBeNull();
+  });
+
+  it('cannot delete verified staff or an invitation without staff permissions', async () => {
+    const { cookie } = await signInWithIdentity('admin');
+    const verifiedStaff = await User.create({
+      name: 'Verified Staff',
+      email: 'verified-staff@example.test',
+      passwordHash: await bcrypt.hash(PASSWORD, env.BCRYPT_COST),
+      role: 'support',
+      emailVerified: true,
+      staffInvitationPending: false,
+    });
+    const pending = await User.create({
+      name: 'Pending Staff',
+      email: 'pending-staff@example.test',
+      passwordHash: await bcrypt.hash(PASSWORD, env.BCRYPT_COST),
+      role: 'production',
+      emailVerified: false,
+      staffInvitationPending: true,
+    });
+
+    const verifiedResponse = await request(app)
+      .delete(`/api/admin/staff/${verifiedStaff.id}`)
+      .set('Cookie', cookie)
+      .set(CSRF_HEADER);
+    expect(verifiedResponse.status).toBe(404);
+    expect(await User.findById(verifiedStaff.id)).not.toBeNull();
+
+    const unauthenticatedResponse = await request(app)
+      .delete(`/api/admin/staff/${pending.id}`)
+      .set('Cookie', csrfCookie)
+      .set(CSRF_HEADER);
+    expect(unauthenticatedResponse.status).toBe(401);
+
+    const customerCookie = await signIn('customer');
+    const customerResponse = await request(app)
+      .delete(`/api/admin/staff/${pending.id}`)
+      .set('Cookie', customerCookie)
+      .set(CSRF_HEADER);
+    expect(customerResponse.status).toBe(403);
+    expect(await User.findById(pending.id)).not.toBeNull();
+  });
+
+  it('requires recent MFA before deleting a pending staff invitation', async () => {
+    const { cookie, userId } = await signInWithIdentity('admin');
+    const invited = await User.create({
+      name: 'Pending Staff',
+      email: 'pending-mfa@example.test',
+      passwordHash: await bcrypt.hash(PASSWORD, env.BCRYPT_COST),
+      role: 'production',
+      emailVerified: false,
+      staffInvitationPending: true,
+    });
+    await User.updateOne(
+      { _id: userId },
+      { $unset: { recentMfaExpiresAt: 1 } },
+    );
+
+    const response = await request(app)
+      .delete(`/api/admin/staff/${invited.id}`)
+      .set('Cookie', cookie)
+      .set(CSRF_HEADER);
+
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('RECENT_MFA_REQUIRED');
+    expect(await User.findById(invited.id)).not.toBeNull();
   });
 });
 

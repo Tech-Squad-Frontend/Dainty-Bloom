@@ -31,5 +31,9 @@ export function invalidatePublicCache(...prefixes: string[]): void {
 }
 
 export function invalidateCatalogPublicCache(): void {
-  invalidatePublicCache('catalog:categories', 'catalog:facets:');
+  invalidatePublicCache(
+    'catalog:categories',
+    'catalog:facets:',
+    'catalog:products:',
+  );
 }

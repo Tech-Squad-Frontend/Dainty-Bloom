@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { loadEnvironment } from './loadEnvironment';
 import { validateStripeEnvironment } from './stripeEnvValidation';
 import { validateMongoConnection } from './mongoConnection';
+import { normalizeClientOrigin } from './clientOrigin';
 
 loadEnvironment();
 
@@ -455,7 +456,14 @@ export const envSchema = z
         message: issue.message,
       });
     }
-  });
+  })
+  .transform((configuration) => ({
+    ...configuration,
+    CLIENT_URL: normalizeClientOrigin(
+      configuration.CLIENT_URL,
+      configuration.NODE_ENV === 'production',
+    ),
+  }));
 
 const envResult = envSchema.safeParse(process.env);
 

@@ -416,7 +416,6 @@ interface RequestOptions extends Omit<RequestInit, 'body'> {
 }
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 let refreshInFlight: Promise<void> | null = null;
 
 let csrfToken: string | null = null;
@@ -619,9 +618,8 @@ async function request<T>(
       }
       throw refreshError;
     }
-    if (!SAFE_METHODS.has(method)) throw await toApiError(response);
     try {
-      return await request<T>(path, options, false);
+      return await request<T>(path, options, false, true, serializedBody);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         dispatchAuthLoggedOut();
@@ -965,7 +963,6 @@ export const api = {
     return apiRequest<{ message: string }>('/messages', {
       method: 'POST',
       body,
-      retryAuth: false,
     });
   },
   suggestions: async (
@@ -1112,6 +1109,11 @@ export const api = {
     type?: AdminMessageType;
     q?: string;
   }) => apiRequest<AdminMessageList>(`/admin/messages${apiQuery(filters)}`),
+  deleteAdminMessage: (id: string) =>
+    apiRequest<{ deleted: boolean }>(
+      `/admin/messages/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    ),
   updateAdminMessage: (
     id: string,
     input: { status?: AdminMessageStatus; assignedTo?: string | null },
@@ -1318,6 +1320,11 @@ export const api = {
     apiRequest<AdminCustomerDetail>(
       `/admin/customers/${encodeURIComponent(id)}`,
     ),
+  deleteAdminCustomer: (id: string) =>
+    apiRequest<{ deleted: boolean }>(
+      `/admin/customers/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    ),
   adminStaff: (query: { page?: number; limit?: number } = {}) =>
     apiRequest<AdminStaffList>(`/admin/staff${apiQuery(query)}`),
   createAdminStaff: (input: {
@@ -1344,6 +1351,10 @@ export const api = {
     ).then((data) =>
       unwrapObject<AdminStaffList['items'][number]>(data, 'staff'),
     ),
+  deleteAdminStaffInvitation: (id: string) =>
+    apiRequest<{ deleted: boolean }>(`/admin/staff/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
   adminSettings: () => apiRequest<AdminSettings>('/admin/settings'),
   updateAdminSettings: (input: Partial<AdminSettings>) =>
     apiRequest<AdminSettings>('/admin/settings', {

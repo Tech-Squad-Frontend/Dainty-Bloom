@@ -26,6 +26,14 @@ npm run dev
 
 The API listens on `PORT` (default `3000`). `MONGODB_URI` must point to a running MongoDB instance.
 
+## Staff invitations
+
+Admins can invite staff without choosing a password for them. The invite
+creates password-setup and email-verification links; invited staff must verify
+their email before signing in. On first staff sign-in, each person enrolls
+their own authenticator and receives individual recovery codes. If the
+verification email is missing, the staff sign-in page can request another.
+
 ## Custom product requests
 
 Custom product requests require an authenticated customer account. The API
@@ -50,7 +58,7 @@ no safe default; optional settings are shown with their defaults.
 | `NODE_ENV`                                                                                 | `development`, `test`, or `production`; default `development`                              |
 | `PORT`                                                                                     | HTTP port; default `3000`                                                                  |
 | `MONGODB_URI`                                                                              | Required MongoDB connection string                                                         |
-| `CLIENT_URL`                                                                               | Required credentialed CORS origin                                                          |
+| `CLIENT_URL`                                                                               | Required credentialed CORS origin; production uses `https://www.daintybloome.com`          |
 | `API_PUBLIC_URL`                                                                           | Required public API base URL for unsubscribe links                                         |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                                                  | Required independent secrets, at least 32 characters                                       |
 | `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`                                                    | Access/refresh token lifetime; defaults `15m` / `7d`                                       |
@@ -98,6 +106,10 @@ after a recorded failure reuses the saved enquiry. The `sent` status means the
 SMTP server accepted the message, not that it reached the recipient's inbox.
 When using Gmail SMTP, the API requires `SMTP_FROM` to match
 `info@daintybloome.com`.
+
+In development, configured `SMTP_HOST` makes password setup, verification, and
+transactional emails use SMTP. Without it, the development mailer only logs
+that a message was requested; tests always use the non-delivering mailer.
 
 ### Artwork malware scanning
 
@@ -415,7 +427,9 @@ cookies only. Set `COOKIE_SECRET`, `COOKIE_SAMESITE`, optional `COOKIE_DOMAIN`,
 the Express API so newsletter unsubscribe links point to the correct service.
 State-changing API requests must include
 `X-Requested-With: dainty-bloom`; requests from the configured `CLIENT_URL` are
-also enforced by credentialed CORS. Production password-reset email uses the
+also enforced by credentialed CORS. The production apex domain is normalized
+to `https://www.daintybloome.com`, which is the live storefront origin.
+Production password-reset email uses the
 configured SMTP mailer; development and test environments use `ConsoleMailer`,
 which does not log reset links or tokens.
 

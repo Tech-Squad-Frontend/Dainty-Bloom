@@ -14,6 +14,7 @@ import type {
 import {
   ArtworkAsset,
   Cart,
+  CustomOffer,
   Message,
   Order,
   SiteSettings,
@@ -168,11 +169,13 @@ export async function createContactMessage(
       existingDetails?.description === submittedDetails?.description &&
       existingDetails?.productName === submittedDetails?.productName &&
       existingDetails?.productType === submittedDetails?.productType &&
-      existingDetails?.otherProductType === submittedDetails?.otherProductType &&
+      existingDetails?.otherProductType ===
+        submittedDetails?.otherProductType &&
       existingDetails?.phone === submittedDetails?.phone &&
       existingDetails?.approximateSize === submittedDetails?.approximateSize &&
       existingDetails?.preferredColour === submittedDetails?.preferredColour &&
-      existingDetails?.preferredMaterial === submittedDetails?.preferredMaterial &&
+      existingDetails?.preferredMaterial ===
+        submittedDetails?.preferredMaterial &&
       existingDetails?.budget === submittedDetails?.budget &&
       existingDetails?.quantity === submittedDetails?.quantity &&
       existingDetails?.imagePurpose === input.imagePurpose &&
@@ -632,14 +635,26 @@ export async function customerRequestsCustomOfferChanges(
     customerId: customer._id,
   });
   if (!request) {
-    throw new AppError('Custom request not found', 404, 'CUSTOM_REQUEST_NOT_FOUND');
+    throw new AppError(
+      'Custom request not found',
+      404,
+      'CUSTOM_REQUEST_NOT_FOUND',
+    );
   }
   if (request.customRequestStatus !== 'offer_created') {
-    throw new AppError('There is no offer awaiting your review', 409, 'CUSTOM_OFFER_NOT_REVIEWABLE');
+    throw new AppError(
+      'There is no offer awaiting your review',
+      409,
+      'CUSTOM_OFFER_NOT_REVIEWABLE',
+    );
   }
   const offer = await getCustomerCustomOfferForRequest(id, customer);
   if (!offer || offer.status !== 'available') {
-    throw new AppError('This offer can no longer be changed', 409, 'CUSTOM_OFFER_NOT_EDITABLE');
+    throw new AppError(
+      'This offer can no longer be changed',
+      409,
+      'CUSTOM_OFFER_NOT_EDITABLE',
+    );
   }
 
   request.customRequestStatus = 'changes_requested';
@@ -918,11 +933,12 @@ export async function replyToContactMessage(
     const customer = await User.findById(message.customerId)
       .select('emailVerified')
       .lean();
-    const emailStatus: CustomRequestNotificationStatus = !customer?.emailVerified
-      ? 'not_verified'
-      : (await sendSafely(responseEmail))
-        ? 'sent'
-        : 'failed';
+    const emailStatus: CustomRequestNotificationStatus =
+      !customer?.emailVerified
+        ? 'not_verified'
+        : (await sendSafely(responseEmail))
+          ? 'sent'
+          : 'failed';
     if (isCustomRequestFollowUp) {
       message.customRequestResponses.push({
         status: 'offer_created',
@@ -943,6 +959,13 @@ export async function deleteContactMessage(id: string, actor: IUser) {
   const message = await Message.findById(id);
   if (!message)
     throw new AppError('Message not found', 404, 'MESSAGE_NOT_FOUND');
+  if (await CustomOffer.exists({ request: message._id })) {
+    throw new AppError(
+      'This request is linked to a private offer and cannot be deleted.',
+      409,
+      'MESSAGE_HAS_CUSTOM_OFFER',
+    );
+  }
   let attachment;
   if (message.attachment) {
     attachment = await ArtworkAsset.findById(message.attachment).select(

@@ -2,8 +2,13 @@
 
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, RefreshCw } from 'lucide-react';
-import { AdminStatusBadge, DataTable, PageHeader } from '@/components/admin';
+import { Eye, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  AdminConfirmDialog,
+  AdminStatusBadge,
+  DataTable,
+  PageHeader,
+} from '@/components/admin';
 import { AdminIconButton } from '@/components/admin/AdminIconButton';
 import { AdminSearchField } from '@/components/admin/AdminSearchField';
 import { Button, ErrorState } from '@/components/ui';
@@ -36,6 +41,11 @@ export function AdminCustomersManagement({
   const [query, setQuery] = useState(initialQuery);
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const queryClient = useQueryClient();
   const customers = useQuery({
     queryKey: ['admin-customers', { query, page }],
     queryFn: () => api.adminCustomers({ q: query, page, limit: 25 }),
@@ -48,6 +58,15 @@ export function AdminCustomersManagement({
     queryKey: ['admin-customer', customerId],
     queryFn: () => api.adminCustomer(customerId),
     enabled: Boolean(customerId),
+  });
+  const deleteCustomer = useMutation({
+    mutationFn: (id: string) => api.deleteAdminCustomer(id),
+    onSuccess: async (_result, id) => {
+      await queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
+      queryClient.removeQueries({ queryKey: ['admin-customer', id] });
+      setSelectedId('');
+      setDeleteTarget(null);
+    },
   });
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
@@ -70,7 +89,7 @@ export function AdminCustomersManagement({
     <>
       <PageHeader
         title="Customers"
-        description="View customer account details and order history."
+        description="View customer history or remove a test account. Order and payment records are retained."
       />
       <form
         className="admin-filter-bar admin-filter-bar--single admin-customer-search"
@@ -249,7 +268,25 @@ export function AdminCustomersManagement({
                     </a>
                   </p>
                 </div>
-                <AdminStatusBadge status={detail.data.customer.accountState} />
+                <div className="button-row">
+                  <AdminStatusBadge
+                    status={detail.data.customer.accountState}
+                  />
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    disabled={deleteCustomer.isPending}
+                    onClick={() =>
+                      setDeleteTarget({
+                        id: customerId,
+                        name: detail.data.customer.name,
+                      })
+                    }
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                    Delete customer
+                  </Button>
+                </div>
               </div>
               <section
                 className="admin-customer-section"
@@ -347,6 +384,29 @@ export function AdminCustomersManagement({
           )}
         </section>
       </div>
+      <AdminConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleteCustomer.isPending) setDeleteTarget(null);
+        }}
+        onConfirm={() => {
+          if (deleteTarget && !deleteCustomer.isPending) {
+            deleteCustomer.mutate(deleteTarget.id);
+          }
+        }}
+        title="Delete customer account?"
+      >
+        <>
+          This immediately revokes sign-in and removes the customer’s personal
+          account data for {deleteTarget?.name ?? 'this customer'}. Order and
+          payment records are retained for audit and accounting purposes.
+          {deleteCustomer.isError ? (
+            <span className="admin-operation-error" role="alert">
+              {errorMessage(deleteCustomer.error)}
+            </span>
+          ) : null}
+        </>
+      </AdminConfirmDialog>
     </>
   );
 }
@@ -594,6 +654,11 @@ export function AdminStaffManagement() {
   const [page, setPage] = useState(1);
   const [error, setError] = useState<unknown>(null);
   const [success, setSuccess] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    name: string;
+    email: string;
+  } | null>(null);
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const staff = useQuery({
@@ -611,7 +676,9 @@ export function AdminStaffManagement() {
       role: 'admin' | 'production' | 'support';
     }) => api.createAdminStaff(input),
     onSuccess: async () => {
-      setSuccess('Staff account created and password-reset flow initiated.');
+      setSuccess(
+        'Invite created. They must set their own password, verify their email, and enroll their own authenticator on first sign-in.',
+      );
       await invalidate();
     },
     onError: (reason) => {
@@ -631,6 +698,20 @@ export function AdminStaffManagement() {
       }),
     onSuccess: async () => {
       setSuccess('Staff access updated.');
+      await invalidate();
+    },
+    onError: (reason) => {
+      setSuccess('');
+      setError(reason);
+    },
+  });
+  const deleteInvitation = useMutation({
+    mutationFn: (id: string) => api.deleteAdminStaffInvitation(id),
+    onSuccess: async () => {
+      setSuccess(
+        'Staff invitation deleted. Its password setup and verification links are no longer valid.',
+      );
+      setDeleteTarget(null);
       await invalidate();
     },
     onError: (reason) => {
@@ -663,8 +744,9 @@ export function AdminStaffManagement() {
       <section className="admin-panel">
         <h2>Invite staff member</h2>
         <p>
-          The staff member will receive a password-reset email; passwords are
-          never displayed here.
+          They receive links to set their own password and verify their email.
+          Their first staff sign-in prompts them to set up their own
+          authenticator.
         </p>
         <form className="admin-operation-form" onSubmit={createStaff}>
           <label>
@@ -733,9 +815,12 @@ export function AdminStaffManagement() {
               { key: 'state', label: 'Account state' },
               { key: 'verified', label: 'Email verified' },
               { key: 'created', label: 'Created' },
+              { key: 'actions', label: 'Actions' },
             ]}
             rows={staff.data.items.map((item) => {
               const isSelf = item.id === user?.id;
+              const canDeleteInvitation =
+                item.invitationPending || !item.emailVerified;
               return {
                 id: item.id,
                 values: {
@@ -791,6 +876,26 @@ export function AdminStaffManagement() {
                   ),
                   verified: item.emailVerified ? 'Yes' : 'No',
                   created: formatDate(item.createdAt),
+                  actions: canDeleteInvitation ? (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      aria-label={`Delete invite for ${item.name}`}
+                      disabled={deleteInvitation.isPending}
+                      onClick={() =>
+                        setDeleteTarget({
+                          id: item.id,
+                          name: item.name,
+                          email: item.email,
+                        })
+                      }
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                      Delete invite
+                    </Button>
+                  ) : (
+                    '—'
+                  ),
                 },
               };
             })}
@@ -819,6 +924,31 @@ export function AdminStaffManagement() {
           </div>
         </section>
       )}
+      <AdminConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleteInvitation.isPending) setDeleteTarget(null);
+        }}
+        onConfirm={() => {
+          if (deleteTarget && !deleteInvitation.isPending) {
+            deleteInvitation.mutate(deleteTarget.id);
+          }
+        }}
+        title="Delete staff invitation?"
+      >
+        <>
+          Permanently remove the pending invitation for{' '}
+          {deleteTarget?.name ?? 'this staff member'} (
+          {deleteTarget?.email ?? 'email unavailable'})? This deletes the
+          unverified account and invalidates its password setup and verification
+          links. The audit history is retained.
+          {deleteInvitation.isError ? (
+            <span className="admin-operation-error" role="alert">
+              {errorMessage(deleteInvitation.error)}
+            </span>
+          ) : null}
+        </>
+      </AdminConfirmDialog>
     </>
   );
 }

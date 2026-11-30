@@ -138,7 +138,10 @@ describe('API request recovery', () => {
       .mockResolvedValueOnce(csrfFailure('CSRF_FORBIDDEN'));
 
     await expect(
-      apiRequest('/admin/products', { method: 'POST', body: { title: 'Flower' } }),
+      apiRequest('/admin/products', {
+        method: 'POST',
+        body: { title: 'Flower' },
+      }),
     ).rejects.toMatchObject({ code: 'CSRF_FORBIDDEN', status: 403 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
@@ -195,6 +198,7 @@ describe('API request recovery', () => {
       configurable: true,
       value: { request: lockRequest },
     });
+
     fetchMock
       .mockResolvedValueOnce(
         jsonResponse(401, {
@@ -221,6 +225,99 @@ describe('API request recovery', () => {
       'dainty-bloom-session-refresh',
       expect.any(Function),
     );
+  });
+
+  it('refreshes and retries an authenticated custom request with its upload body', async () => {
+    const { api } = await import('./client');
+    const referenceImage = new File(['image'], 'reference.png', {
+      type: 'image/png',
+    });
+    fetchMock
+      .mockResolvedValueOnce(csrfResponse('csrf-token'))
+      .mockResolvedValueOnce(
+        jsonResponse(401, {
+          success: false,
+          error: { code: 'UNAUTHENTICATED', message: 'Session expired.' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: { message: 'Session refreshed' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: { message: 'Request received' },
+        }),
+      );
+
+    await expect(
+      api.submitCustomProductRequest({
+        name: 'Customer',
+        email: 'customer@example.test',
+        subject: 'Custom product request',
+        message: 'A custom request with an image.',
+        token: 'message-token',
+        submissionId: 'submission-id',
+        requestDetails: {
+          description: 'A custom request with an image.',
+          productName: 'Custom print',
+          productType: 'canvas',
+        },
+        imagePurpose: 'reference',
+        referenceImage,
+      }),
+    ).resolves.toEqual({ message: 'Request received' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const firstRequest = fetchMock.mock.calls[1];
+    const retryRequest = fetchMock.mock.calls[3];
+    expect(firstRequest[0]).toBe('/api/messages');
+    expect(retryRequest[0]).toBe(firstRequest[0]);
+    expect(retryRequest[1]?.method).toBe('POST');
+    expect(retryRequest[1]?.body).toBe(firstRequest[1]?.body);
+    expect([...(retryRequest[1]?.body as FormData).entries()]).toEqual(
+      expect.arrayContaining([
+        ['submissionId', 'submission-id'],
+        ['imagePurpose', 'reference'],
+        ['referenceImage', referenceImage],
+      ]),
+    );
+  });
+
+  it('retries protected deletes after refreshing an expired access token', async () => {
+    const { api } = await import('./client');
+    fetchMock
+      .mockResolvedValueOnce(csrfResponse('csrf-token'))
+      .mockResolvedValueOnce(
+        jsonResponse(401, {
+          success: false,
+          error: { code: 'UNAUTHENTICATED', message: 'Session expired.' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          data: { message: 'Session refreshed' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, { success: true, data: { deleted: true } }),
+      );
+
+    await expect(
+      api.deleteProductMedia('product-id', 'media-id'),
+    ).resolves.toEqual({ deleted: true });
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      '/api/admin/products/product-id/media/media-id',
+    );
+    expect(fetchMock.mock.calls[1][1]?.method).toBe('DELETE');
+    expect(fetchMock.mock.calls[3][0]).toBe(fetchMock.mock.calls[1][0]);
+    expect(fetchMock.mock.calls[3][1]?.method).toBe('DELETE');
   });
 
   it('shares one fresh token fetch across concurrent stale-token failures', async () => {

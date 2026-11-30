@@ -12,6 +12,7 @@ import {
 } from '../services/faqNewsletter.service';
 import {
   createStaff,
+  deleteStaffInvitation,
   listAuditEvents,
   listStaff,
   updateStaff,
@@ -39,6 +40,11 @@ export const staffUpdate: RequestHandler = asyncHandler(async (req, res) => {
     success: true,
     data: { staff: await updateStaff(req.params.id, req.body, getActor(req)) },
   });
+});
+
+export const staffDelete: RequestHandler = asyncHandler(async (req, res) => {
+  await deleteStaffInvitation(req.params.id, getActor(req));
+  res.json({ success: true, data: { deleted: true } });
 });
 
 export const auditList: RequestHandler = asyncHandler(async (req, res) => {

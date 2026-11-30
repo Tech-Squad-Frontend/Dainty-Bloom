@@ -20,6 +20,8 @@ import { publicProductFilter } from './productVisibility.service';
 import { buildImageUrl } from './productImage.service';
 import { getReviewSummary } from './review.service';
 
+const CATALOG_LIST_CACHE_TTL_MS = 10_000;
+
 export interface CatalogQuery {
   q?: string;
   category?: string;
@@ -352,53 +354,62 @@ export async function listCatalogProducts(
   };
   facets: FacetResult;
 }> {
-  const match = await buildCatalogMatch(query);
-  if (mode === 'featured') match.isFeatured = true;
+  const cacheKey = `catalog:products:${JSON.stringify({ query, mode })}`;
+  return getCachedPublicValue(
+    cacheKey,
+    async () => {
+      const match = await buildCatalogMatch(query);
+      if (mode === 'featured') match.isFeatured = true;
 
-  const sort = catalogSort(query.sort);
-  const skip = (query.page - 1) * query.limit;
-  const facetKey = JSON.stringify({
-    q: query.q,
-    category: query.category,
-    productType: query.productType,
-    theme: query.theme,
-    printTechnique: query.printTechnique,
-    minPrice: query.minPrice,
-    maxPrice: query.maxPrice,
-    color: query.color,
-    size: query.size,
-    inStock: query.inStock,
-    mode,
-  });
-  const [records, total, facets] = await Promise.all([
-    Product.find(match)
-      .select(
-        'title description slug category productType media lightingGalleryEnabled basePriceMinor compareAtPriceMinor currency optionGroups quantityPricing stock status ratingAverage ratingCount isFeatured artworkRequired madeToOrder ecoNote createdAt',
-      )
-      .populate({ path: 'category', select: 'name slug formProfile' })
-      .sort(mode === 'new' ? { createdAt: -1 } : sort)
-      .skip(skip)
-      .limit(query.limit)
-      .lean<ProductRecord[]>(),
-    Product.countDocuments(match),
-    getCachedPublicValue(`catalog:facets:${facetKey}`, async () => {
-      const [row] = await Product.aggregate<FacetResult>(facetPipeline(match));
-      return row ?? EMPTY_FACETS;
-    }),
-  ]);
+      const sort = catalogSort(query.sort);
+      const skip = (query.page - 1) * query.limit;
+      const facetKey = JSON.stringify({
+        q: query.q,
+        category: query.category,
+        productType: query.productType,
+        theme: query.theme,
+        printTechnique: query.printTechnique,
+        minPrice: query.minPrice,
+        maxPrice: query.maxPrice,
+        color: query.color,
+        size: query.size,
+        inStock: query.inStock,
+        mode,
+      });
+      const [records, total, facets] = await Promise.all([
+        Product.find(match)
+          .select(
+            'title description slug category productType media lightingGalleryEnabled basePriceMinor compareAtPriceMinor currency optionGroups quantityPricing stock status ratingAverage ratingCount isFeatured artworkRequired madeToOrder ecoNote createdAt',
+          )
+          .populate({ path: 'category', select: 'name slug formProfile' })
+          .sort(mode === 'new' ? { createdAt: -1 } : sort)
+          .skip(skip)
+          .limit(query.limit)
+          .lean<ProductRecord[]>(),
+        Product.countDocuments(match),
+        getCachedPublicValue(`catalog:facets:${facetKey}`, async () => {
+          const [row] = await Product.aggregate<FacetResult>(
+            facetPipeline(match),
+          );
+          return row ?? EMPTY_FACETS;
+        }),
+      ]);
 
-  const totalPages = Math.ceil(total / query.limit);
-  return {
-    items: records.map(toCatalogCard),
-    pagination: {
-      page: query.page,
-      limit: query.limit,
-      total,
-      totalPages,
-      hasNextPage: query.page < totalPages,
+      const totalPages = Math.ceil(total / query.limit);
+      return {
+        items: records.map(toCatalogCard),
+        pagination: {
+          page: query.page,
+          limit: query.limit,
+          total,
+          totalPages,
+          hasNextPage: query.page < totalPages,
+        },
+        facets,
+      };
     },
-    facets,
-  };
+    CATALOG_LIST_CACHE_TTL_MS,
+  );
 }
 
 export async function getSearchSuggestions(query: string): Promise<{

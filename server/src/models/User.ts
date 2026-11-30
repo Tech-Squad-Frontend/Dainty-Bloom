@@ -27,6 +27,7 @@ export interface IUser extends Document {
   phone?: string;
   addresses: IAddress[];
   emailVerified: boolean;
+  staffInvitationPending: boolean;
   lastLoginAt?: Date;
   tokenVersion: number;
   failedLoginAttempts: number;
@@ -90,6 +91,11 @@ const userSchema = new Schema<IUser>(
     phone: { type: String, trim: true },
     addresses: { type: [addressSchema], default: [] },
     emailVerified: { type: Boolean, default: false, index: true },
+    staffInvitationPending: {
+      type: Boolean,
+      default: false,
+      select: false,
+    },
     lastLoginAt: Date,
     tokenVersion: { type: Number, default: 0, min: 0 },
     failedLoginAttempts: { type: Number, default: 0, min: 0, select: false },

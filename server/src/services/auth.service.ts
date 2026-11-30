@@ -131,7 +131,7 @@ export async function loginUser(
 ): Promise<LoginResult> {
   const normalizedEmail = email.toLowerCase();
   const user = await User.findOne({ email: normalizedEmail }).select(
-    '+passwordHash +failedLoginAttempts +lockUntil +deletionStatus',
+    '+passwordHash +failedLoginAttempts +lockUntil +deletionStatus +staffInvitationPending',
   );
 
   if (!user) {
@@ -195,6 +195,26 @@ export async function loginUser(
       ip,
     });
     throw invalidLoginError();
+  }
+
+  if (
+    portal === 'admin' &&
+    user.role !== 'customer' &&
+    user.staffInvitationPending &&
+    !user.emailVerified
+  ) {
+    await logAuditEvent({
+      actor: user,
+      action: 'auth.staff_invitation_unverified',
+      targetType: 'User',
+      targetId: user._id.toString(),
+      ip,
+    });
+    throw new AppError(
+      'Verify your staff email address before signing in.',
+      403,
+      'STAFF_EMAIL_NOT_VERIFIED',
+    );
   }
 
   user.failedLoginAttempts = 0;

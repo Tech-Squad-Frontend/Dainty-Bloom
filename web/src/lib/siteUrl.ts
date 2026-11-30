@@ -1,4 +1,4 @@
-const PRODUCTION_SITE_ORIGIN = 'https://daintybloome.com';
+const PRODUCTION_SITE_ORIGIN = 'https://www.daintybloome.com';
 
 export function getConfiguredSiteUrl(): URL | undefined {
   const value = process.env.NEXT_PUBLIC_SITE_URL?.trim();
@@ -34,6 +34,10 @@ export function getConfiguredSiteUrl(): URL | undefined {
     hostname === '0.0.0.0'
   ) {
     return undefined;
+  }
+
+  if (url.origin === 'https://daintybloome.com') {
+    url.hostname = 'www.daintybloome.com';
   }
 
   return url;

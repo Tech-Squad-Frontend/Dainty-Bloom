@@ -45,7 +45,8 @@ Copy `.env.example` to `.env.local` for local frontend overrides:
 | `API_URL`              | Server-side API base and rewrite destination                 | `http://localhost:5000`                |
 
 Set the Vercel Production `NEXT_PUBLIC_SITE_URL` to
-`https://daintybloome.com`. Production indexing and sitemap output are enabled
+`https://www.daintybloome.com`. The apex domain redirects to `www`; production
+indexing and sitemap output are enabled
 only when `VERCEL_ENV=production` and this exact HTTPS origin is configured;
 all other deployments and origins remain `noindex,nofollow`.
 

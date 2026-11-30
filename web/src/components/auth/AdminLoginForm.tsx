@@ -59,6 +59,9 @@ function AdminLoginFormContent() {
   const [recoveryCodesCopyMessage, setRecoveryCodesCopyMessage] = useState('');
   const [visible, setVisible] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [verificationRequired, setVerificationRequired] = useState(false);
+  const [verificationMessage, setVerificationMessage] = useState('');
+  const [verificationRequesting, setVerificationRequesting] = useState(false);
   const [challengeId, setChallengeId] = useState('');
   const [challengePurpose, setChallengePurpose] = useState<'login' | 'setup'>();
   const [mfaCode, setMfaCode] = useState('');
@@ -68,6 +71,7 @@ function AdminLoginFormContent() {
   const {
     register,
     handleSubmit,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<AdminLoginValues>({ resolver: zodResolver(adminLoginSchema) });
 
@@ -82,6 +86,8 @@ function AdminLoginFormContent() {
 
   const submit = handleSubmit(async (values) => {
     setErrorMessage('');
+    setVerificationRequired(false);
+    setVerificationMessage('');
     try {
       const result = await login({ ...values, portal: 'admin' });
       if (result.mfaRequired && result.challenge) {
@@ -94,6 +100,9 @@ function AdminLoginFormContent() {
         }
       }
     } catch (error) {
+      setVerificationRequired(
+        error instanceof ApiError && error.code === 'STAFF_EMAIL_NOT_VERIFIED',
+      );
       setErrorMessage(
         error instanceof ApiError
           ? error.message
@@ -101,6 +110,25 @@ function AdminLoginFormContent() {
       );
     }
   });
+
+  const resendVerification = async () => {
+    const email = getValues('email').trim();
+    if (!email || verificationRequesting) return;
+    setVerificationRequesting(true);
+    setVerificationMessage('');
+    try {
+      const result = await api.requestEmailVerification(email);
+      setVerificationMessage(result.message);
+    } catch (error) {
+      setVerificationMessage(
+        error instanceof ApiError
+          ? error.message
+          : 'A verification email could not be requested.',
+      );
+    } finally {
+      setVerificationRequesting(false);
+    }
+  };
 
   if (
     user &&
@@ -397,6 +425,21 @@ function AdminLoginFormContent() {
           {errorMessage}
         </div>
       ) : null}
+      {verificationRequired ? (
+        <div className="auth-verification-resend">
+          <Button
+            type="button"
+            variant="secondary"
+            loading={verificationRequesting}
+            onClick={() => void resendVerification()}
+          >
+            Resend verification email
+          </Button>
+          {verificationMessage ? (
+            <p role="status">{verificationMessage}</p>
+          ) : null}
+        </div>
+      ) : null}
       <form
         key="credentials"
         className="auth-form"
@@ -409,7 +452,12 @@ function AdminLoginFormContent() {
           type="email"
           autoComplete="username"
           error={errors.email?.message}
-          {...register('email')}
+          {...register('email', {
+            onChange: () => {
+              setVerificationRequired(false);
+              setVerificationMessage('');
+            },
+          })}
         />
         <div className="password-field">
           <Input

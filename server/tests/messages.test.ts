@@ -41,6 +41,7 @@ import { AppError } from '../src/utils/AppError';
 import {
   ArtworkAsset,
   AuditEvent,
+  CustomOffer,
   Message,
   SiteSettings,
   User,
@@ -53,7 +54,9 @@ import {
   verifyMessageToken,
 } from '../src/services/message.service';
 
-const CSRF_HEADER = { 'X-Requested-With': 'dainty-bloom' };
+const CSRF_HEADER: Record<string, string> = {
+  'X-Requested-With': 'dainty-bloom',
+};
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
   'base64',
@@ -61,6 +64,7 @@ const PNG = Buffer.from(
 
 let mongo: MongoMemoryServer;
 let addressIndex = 1;
+let csrfCookie = '';
 
 beforeAll(async () => {
   app.set('trust proxy', 1);
@@ -69,10 +73,21 @@ beforeAll(async () => {
   await Promise.all([
     ArtworkAsset.init(),
     AuditEvent.init(),
+    CustomOffer.init(),
     Message.init(),
     SiteSettings.init(),
     User.init(),
   ]);
+  const csrf = await request(app).get('/api/auth/csrf');
+  const csrfToken = csrf.body.data.csrfToken as string;
+  csrfCookie =
+    (csrf.headers['set-cookie'] as string[] | undefined)
+      ?.find((cookie) => cookie.startsWith('daintyCsrfToken='))
+      ?.split(';')[0] ?? '';
+  if (!csrfCookie) {
+    throw new Error('CSRF endpoint did not issue the expected cookie');
+  }
+  CSRF_HEADER['X-CSRF-Token'] = csrfToken;
 });
 
 beforeEach(() => {
@@ -227,6 +242,43 @@ describe('message intake workflows', () => {
       ArtworkAsset.exists({ _id: artwork._id }),
     ).resolves.not.toBeNull();
     await expect(Message.exists({ _id: message._id })).resolves.toBeNull();
+  });
+
+  it('preserves requests referenced by private offers', async () => {
+    const actor = await User.create({
+      name: 'Test Administrator',
+      email: 'offer-delete-admin@example.test',
+      passwordHash: await bcrypt.hash('test-only-password', env.BCRYPT_COST),
+      role: 'admin',
+    });
+    const message = await Message.create({
+      name: 'Offer Customer',
+      email: 'offer-customer@example.test',
+      subject: 'Custom product request with offer',
+      body: 'Keep this request linked to its private offer.',
+      type: 'custom_3d_request',
+    });
+    await CustomOffer.collection.insertOne({
+      request: message._id,
+      product: new mongoose.Types.ObjectId(),
+      customer: new mongoose.Types.ObjectId(),
+      status: 'available',
+      agreedPriceMinor: 1000,
+      currency: 'GBP',
+      agreedQuantity: 1,
+      specifications: [],
+      expiresAt: new Date(Date.now() + 60_000),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    await expect(
+      deleteContactMessage(message._id.toString(), actor),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'MESSAGE_HAS_CUSTOM_OFFER',
+    });
+    await expect(Message.exists({ _id: message._id })).resolves.not.toBeNull();
   });
 
   it('sends a bulk-quote acknowledgement to the customer in production', async () => {
@@ -543,7 +595,8 @@ describe('message intake workflows', () => {
       'Customer B',
       'customer-b@example.test',
     );
-    const customerBToken = customerB.split('=')[1] ?? '';
+    const customerBToken =
+      customerB.match(/^daintyAccessToken=([^;]+)/)?.[1] ?? '';
     const customerBId = (jwt.decode(customerBToken) as jwt.JwtPayload).sub;
     const requestB = await Message.create({
       name: 'Customer B',
@@ -587,6 +640,7 @@ describe('message intake workflows', () => {
       email: 'request-customer@example.test',
       passwordHash: await bcrypt.hash('test-only-password', env.BCRYPT_COST),
       role: 'customer',
+      emailVerified: true,
     });
     const message = await Message.create({
       name: customer.name,
@@ -639,6 +693,7 @@ describe('message intake workflows', () => {
       email: 'decline-customer@example.test',
       passwordHash: await bcrypt.hash('test-only-password', env.BCRYPT_COST),
       role: 'customer',
+      emailVerified: true,
     });
     const message = await Message.create({
       name: customer.name,
@@ -871,6 +926,26 @@ describe('message intake workflows', () => {
     expect(attachmentResponse.status).toBe(401);
   });
 
+  it('lets an admin delete an unoffered custom request', async () => {
+    const cookie = await createAdminCookie();
+    const message = await Message.create({
+      name: 'Test Requester',
+      email: 'requester@example.test',
+      subject: 'Test custom request',
+      body: 'A custom request used only for testing.',
+      type: 'custom_3d_request',
+    });
+
+    const response = await client()
+      .delete(`/api/admin/messages/${message._id}`)
+      .set('Cookie', cookie)
+      .set(CSRF_HEADER);
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual({ deleted: true });
+    await expect(Message.exists({ _id: message._id })).resolves.toBeNull();
+  });
+
   it('makes saved design requests and their private images available to authorised staff', async () => {
     const customerCookie = await createCustomerCookie(
       'Design Customer',
@@ -914,13 +989,15 @@ describe('message intake workflows', () => {
       email: 'admin@example.test',
       passwordHash: await bcrypt.hash('test-only-password', env.BCRYPT_COST),
       role: 'admin',
+      mfaEnabled: true,
+      recentMfaExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
     });
     const accessToken = jwt.sign(
       { sub: admin.id, ver: 0, typ: 'access' },
       env.JWT_ACCESS_SECRET,
       { expiresIn: '15m' },
     );
-    const cookie = `daintyAccessToken=${accessToken}`;
+    const cookie = `daintyAccessToken=${accessToken}; ${csrfCookie}`;
 
     const listResponse = await client()
       .get('/api/admin/messages?type=custom_3d_request')
@@ -998,7 +1075,18 @@ function client() {
       return request(app).get(path).set('X-Forwarded-For', nextAddress());
     },
     post(path: string) {
-      return request(app).post(path).set('X-Forwarded-For', nextAddress());
+      return request(app)
+        .post(path)
+        .set('X-Forwarded-For', nextAddress())
+        .set('Cookie', csrfCookie)
+        .set(CSRF_HEADER);
+    },
+    delete(path: string) {
+      return request(app)
+        .delete(path)
+        .set('X-Forwarded-For', nextAddress())
+        .set('Cookie', csrfCookie)
+        .set(CSRF_HEADER);
     },
   };
 }
@@ -1041,7 +1129,7 @@ function createAccessCookie(user: {
     env.JWT_ACCESS_SECRET,
     { expiresIn: '15m' },
   );
-  return `daintyAccessToken=${accessToken}`;
+  return `daintyAccessToken=${accessToken}; ${csrfCookie}`;
 }
 
 function enableTestSmtp(): void {
@@ -1061,6 +1149,8 @@ async function createAdminCookie(): Promise<string> {
     email: 'admin@example.test',
     passwordHash: await bcrypt.hash('test-only-password', env.BCRYPT_COST),
     role: 'admin',
+    mfaEnabled: true,
+    recentMfaExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
   });
   return createAccessCookie(admin);
 }

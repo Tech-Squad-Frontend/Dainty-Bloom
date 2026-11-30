@@ -33,7 +33,7 @@ describe('site URL configuration', () => {
   it('accepts an explicit non-local origin', () => {
     process.env.NEXT_PUBLIC_SITE_URL = 'https://daintybloome.com';
 
-    expect(getConfiguredSiteUrl()?.origin).toBe('https://daintybloome.com');
+    expect(getConfiguredSiteUrl()?.origin).toBe('https://www.daintybloome.com');
   });
 
   it('rejects a URL that is not an origin', () => {
@@ -70,7 +70,7 @@ describe('product canonical URLs', () => {
 
     expect(
       getProductCanonicalUrl('painted-mug', 'https://other.example/old-url'),
-    ).toBe('https://daintybloome.com/product/painted-mug');
+    ).toBe('https://www.daintybloome.com/product/painted-mug');
     expect(warning).toHaveBeenCalledOnce();
   });
 
@@ -81,9 +81,9 @@ describe('product canonical URLs', () => {
     expect(
       getProductCanonicalUrl(
         'painted-mug',
-        'https://daintybloome.com/product/painted-mug',
+        'https://www.daintybloome.com/product/painted-mug',
       ),
-    ).toBe('https://daintybloome.com/product/painted-mug');
+    ).toBe('https://www.daintybloome.com/product/painted-mug');
     expect(warning).not.toHaveBeenCalled();
   });
 });

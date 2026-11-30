@@ -969,6 +969,7 @@ export interface AdminStaffList {
     role: 'admin' | 'production' | 'support';
     accountState: 'active' | 'suspended';
     emailVerified: boolean;
+    invitationPending: boolean;
     lastLoginAt: string | null;
     createdAt: string;
     updatedAt: string;

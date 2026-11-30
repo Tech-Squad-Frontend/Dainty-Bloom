@@ -162,6 +162,15 @@ function safeErrorMessage(error: ApiError): string {
   if (error.code === 'MESSAGE_TOKEN_INVALID') {
     return 'The form could not be submitted. Please try again.';
   }
+  if (error.code === 'UNAUTHENTICATED') {
+    return 'Your sign-in has expired. Please sign in again, then resubmit your request.';
+  }
+  if (error.code === 'CUSTOMER_ACCOUNT_REQUIRED') {
+    return 'Sign in with a customer account to submit a custom product request.';
+  }
+  if (error.code === 'MALWARE_SCANNING_DISABLED') {
+    return 'Image uploads are temporarily unavailable because security scanning is not configured. Remove the image and choose “No image”, or try again later.';
+  }
   if (error.code === 'NETWORK_ERROR') {
     return 'We could not confirm whether your request was received. You can retry the unchanged request; it will not create a duplicate.';
   }

@@ -35,7 +35,7 @@ describe('robots.txt', () => {
     process.env.NEXT_PUBLIC_SITE_URL = 'https://daintybloome.com';
     process.env.VERCEL_ENV = 'production';
 
-    expect(robots().sitemap).toBe('https://daintybloome.com/sitemap.xml');
+    expect(robots().sitemap).toBe('https://www.daintybloome.com/sitemap.xml');
 
     process.env.NEXT_PUBLIC_SITE_URL = 'http://localhost:3000';
     expect(robots().sitemap).toBeUndefined();

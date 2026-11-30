@@ -5,6 +5,7 @@ import {
   complete,
   customerDetail,
   customers,
+  deleteCustomer,
   dispatch,
   listOrders,
   notes,
@@ -19,6 +20,7 @@ import {
 import { authenticate } from '../middleware/authenticate';
 import { requirePermission } from '../middleware/requirePermission';
 import { requireRecentMfa } from '../middleware/requireRecentMfa';
+import { requireRole } from '../middleware/requireRole';
 import { validate } from '../middleware/validate';
 import {
   adminOrderIdSchema,
@@ -117,3 +119,10 @@ export const adminCustomerRoutes = Router();
 adminCustomerRoutes.use(authenticate, requirePermission('customers:read'));
 adminCustomerRoutes.get('/', validate(customerListSchema), customers);
 adminCustomerRoutes.get('/:id', validate(customerIdSchema), customerDetail);
+adminCustomerRoutes.delete(
+  '/:id',
+  requireRole('admin'),
+  requireRecentMfa(),
+  validate(customerIdSchema),
+  deleteCustomer,
+);

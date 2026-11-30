@@ -110,15 +110,17 @@ describe('sitemap', () => {
     const productCanonical = getProductCanonicalUrl(
       'personalised-mug',
       undefined,
-      new URL('https://daintybloome.com'),
+      new URL('https://www.daintybloome.com'),
     );
     expect(urls).toContain(productCanonical);
-    expect(urls).toContain('https://daintybloome.com/category/active-category');
+    expect(urls).toContain(
+      'https://www.daintybloome.com/category/active-category',
+    );
     expect(urls).not.toContain(
-      'https://daintybloome.com/category/inactive-category',
+      'https://www.daintybloome.com/category/inactive-category',
     );
     expect(
-      urls.every((url) => url.startsWith('https://daintybloome.com/')),
+      urls.every((url) => url.startsWith('https://www.daintybloome.com/')),
     ).toBe(true);
   });
 

@@ -16,6 +16,7 @@ import {
   recordRefund,
   updateItemPrintStatus,
 } from '../services/adminOrder.service';
+import { deleteCustomerAccountByAdmin } from '../services/privacy.service';
 import { AppError } from '../utils/AppError';
 import { asyncHandler } from '../utils/asyncHandler';
 
@@ -144,6 +145,11 @@ export const customerDetail: RequestHandler = asyncHandler(async (req, res) => {
     success: true,
     data: await getCustomerAdminDetail(req.params.id),
   });
+});
+
+export const deleteCustomer: RequestHandler = asyncHandler(async (req, res) => {
+  await deleteCustomerAccountByAdmin(req.params.id, getActor(req), req.ip);
+  res.json({ success: true, data: { deleted: true } });
 });
 
 function getActor(req: Parameters<RequestHandler>[0]) {

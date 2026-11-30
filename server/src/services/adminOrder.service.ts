@@ -623,7 +623,9 @@ export async function getPrintQueue(query: {
           {
             $match: {
               $or: [
-                { orderNumber: { $regex: escapeRegex(query.q), $options: 'i' } },
+                {
+                  orderNumber: { $regex: escapeRegex(query.q), $options: 'i' },
+                },
                 {
                   'contactSnapshot.name': {
                     $regex: escapeRegex(query.q),
@@ -707,7 +709,10 @@ export async function listCustomers(query: {
   limit: number;
   q?: string;
 }) {
-  const match: Record<string, unknown> = { role: 'customer' };
+  const match: Record<string, unknown> = {
+    role: 'customer',
+    deletionStatus: { $ne: 'completed' },
+  };
   if (query.q) {
     match.$or = [
       { name: { $regex: escapeRegex(query.q), $options: 'i' } },
@@ -779,7 +784,11 @@ export async function getCustomerAdminDetail(id: string) {
   if (!mongoose.isValidObjectId(id)) {
     throw new AppError('Customer not found', 404, 'CUSTOMER_NOT_FOUND');
   }
-  const user = await User.findOne({ _id: id, role: 'customer' })
+  const user = await User.findOne({
+    _id: id,
+    role: 'customer',
+    deletionStatus: { $ne: 'completed' },
+  })
     .select('name email phone accountState emailVerified addresses createdAt')
     .lean();
   if (!user)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  invalidateCatalogPublicCache,
   getCachedPublicValue,
   invalidatePublicCache,
 } from '../src/utils/publicCache';
@@ -23,6 +24,20 @@ describe('public response cache', () => {
 
     invalidatePublicCache('settings:');
     await expect(getCachedPublicValue('settings:test', load)).resolves.toEqual({
+      version: 2,
+    });
+  });
+
+  it('invalidates catalog listing results after product or category changes', async () => {
+    let loads = 0;
+    const load = async () => ({ version: ++loads });
+    const key = 'catalog:products:{"mode":"all"}';
+
+    await expect(getCachedPublicValue(key, load, 10_000)).resolves.toEqual({
+      version: 1,
+    });
+    invalidateCatalogPublicCache();
+    await expect(getCachedPublicValue(key, load, 10_000)).resolves.toEqual({
       version: 2,
     });
   });

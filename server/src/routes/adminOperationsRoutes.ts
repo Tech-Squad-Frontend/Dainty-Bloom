@@ -10,6 +10,7 @@ import {
   newsletterSubscribe,
   newsletterUnsubscribe,
   staffCreate,
+  staffDelete,
   staffList,
   staffUpdate,
   subscribers,
@@ -29,6 +30,7 @@ import {
   newsletterSubscribeSchema,
   newsletterUnsubscribeSchema,
   staffListSchema,
+  staffIdSchema,
   subscriberListSchema,
   updateStaffSchema,
 } from '../validators/adminFeature.validators';
@@ -78,6 +80,12 @@ adminStaffRoutes.patch(
   requireRecentMfa(),
   validate(updateStaffSchema),
   staffUpdate,
+);
+adminStaffRoutes.delete(
+  '/:id',
+  requireRecentMfa(),
+  validate(staffIdSchema),
+  staffDelete,
 );
 
 export const adminAuditRoutes = Router();

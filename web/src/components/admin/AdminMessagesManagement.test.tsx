@@ -102,6 +102,27 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 
 vi.mock('@/components/admin', () => ({
+  AdminConfirmDialog: ({
+    open,
+    title,
+    children,
+    onClose,
+    onConfirm,
+  }: {
+    open: boolean;
+    title: string;
+    children: ReactNode;
+    onClose: () => void;
+    onConfirm: () => void;
+  }) =>
+    open ? (
+      <div role="dialog" aria-label={title}>
+        <h2>{title}</h2>
+        <p>{children}</p>
+        <button onClick={onClose}>Cancel</button>
+        <button onClick={onConfirm}>Confirm</button>
+      </div>
+    ) : null,
   AdminStatusBadge: () => <span />,
   PageHeader: ({
     title,
@@ -150,6 +171,7 @@ vi.mock('@/lib/api/client', () => ({
     adminCategories: vi.fn(),
     adminMessages: vi.fn(),
     adminMessage: vi.fn(),
+    deleteAdminMessage: vi.fn(),
     updateAdminMessage: vi.fn(),
     replyAdminMessage: vi.fn(),
     transitionAdminCustomRequest: vi.fn(),
@@ -205,6 +227,7 @@ describe('Admin custom offer workspace', () => {
     fireEvent.change(screen.getByLabelText('Offer title'), {
       target: { value: 'Personalised canvas' },
     });
+
     fireEvent.change(screen.getByLabelText('Agreed work description'), {
       target: {
         value: 'A personalised canvas created to the customer specifications.',
@@ -233,6 +256,17 @@ describe('Admin custom offer workspace', () => {
     expect(
       container.querySelector<HTMLInputElement>('[name="title"]')?.value,
     ).toBe('Personalised canvas');
+  });
+
+  it('requires confirmation before deleting a custom request', () => {
+    render(<AdminMessagesManagement />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(
+      screen.getByRole('heading', { name: 'Delete custom request?' }),
+    ).not.toBeNull();
+    expect(screen.getByText(/permanently removes/i)).not.toBeNull();
   });
 
   it('explains missing final-step fields instead of silently blocking submission', () => {

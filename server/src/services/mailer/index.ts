@@ -7,5 +7,9 @@ const consoleMailer = new ConsoleMailer();
 const smtpMailer = new SmtpMailer();
 
 export function getMailer(): Mailer {
-  return env.NODE_ENV === 'production' ? smtpMailer : consoleMailer;
+  const smtpConfigured = Boolean(env.SMTP_HOST);
+  return env.NODE_ENV === 'production' ||
+    (env.NODE_ENV === 'development' && smtpConfigured)
+    ? smtpMailer
+    : consoleMailer;
 }

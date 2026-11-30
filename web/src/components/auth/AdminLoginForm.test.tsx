@@ -28,13 +28,16 @@ const mocks = vi.hoisted(() => ({
   confirmMfaEnrollment: vi.fn(),
   rotateMfaRecoveryCodes: vi.fn(),
   acknowledgeMfaRecoveryCodes: vi.fn(),
+  requestEmailVerification: vi.fn(),
   useAuth: vi.fn(),
   ApiError: class extends Error {
     status: number;
+    code: string;
 
-    constructor(message: string, status = 400) {
+    constructor(message: string, status = 400, code = '') {
       super(message);
       this.status = status;
+      this.code = code;
     }
   },
 }));
@@ -65,6 +68,7 @@ vi.mock('@/lib/api/client', () => ({
     confirmMfaEnrollment: mocks.confirmMfaEnrollment,
     rotateMfaRecoveryCodes: mocks.rotateMfaRecoveryCodes,
     acknowledgeMfaRecoveryCodes: mocks.acknowledgeMfaRecoveryCodes,
+    requestEmailVerification: mocks.requestEmailVerification,
   },
   ApiError: mocks.ApiError,
 }));
@@ -176,6 +180,10 @@ beforeEach(() => {
   mocks.completeMfaAuthentication.mockResolvedValue(undefined);
   mocks.acknowledgeMfaRecoveryCodes.mockResolvedValue(acknowledgedResponse);
   mocks.register.mockResolvedValue(undefined);
+  mocks.requestEmailVerification.mockResolvedValue({
+    message:
+      'If an account exists and requires verification, a verification email has been sent.',
+  });
   mocks.startMfaEnrollment.mockResolvedValue({
     qrCodeDataUrl: 'data:image/png;base64,fixture',
     secret: 'fixture-secret',
@@ -183,6 +191,35 @@ beforeEach(() => {
 });
 
 describe('AdminLoginForm MFA authentication', () => {
+  it('lets invited staff request another verification email before signing in', async () => {
+    mocks.login.mockRejectedValue(
+      new mocks.ApiError(
+        'Verify your staff email address before signing in.',
+        403,
+        'STAFF_EMAIL_NOT_VERIFIED',
+      ),
+    );
+    render(<AdminLoginForm />);
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'sister@example.test' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'password' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Resend verification email',
+      }),
+    );
+
+    expect(mocks.requestEmailVerification).toHaveBeenCalledWith(
+      'sister@example.test',
+    );
+    expect(await screen.findByText(/If an account exists and requires verification/)).toBeTruthy();
+  });
+
   it('remounts the code input when transitioning from credentials to MFA', async () => {
     mocks.login.mockResolvedValue({
       mfaRequired: true,

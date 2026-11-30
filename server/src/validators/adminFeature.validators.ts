@@ -100,6 +100,12 @@ export const updateStaffSchema = z.object({
   query: z.object({}),
 });
 
+export const staffIdSchema = z.object({
+  params: z.object({ id: objectId }),
+  body: z.object({}).optional(),
+  query: z.object({}),
+});
+
 export const auditListSchema = z.object({
   params: z.object({}),
   body: z.object({}).optional(),
