@@ -432,6 +432,10 @@ an exact origin in `CLIENT_ALLOWED_ORIGINS` are enforced by credentialed CORS
 and CSRF checks. Configure the frontend's exact deployed origin in the API
 host's environment settings, without a path or trailing route. The production
 apex domain is normalized to `https://www.daintybloome.com` for generated links.
+If a production deployment still has a loopback `CLIENT_URL`, the API falls
+back to the canonical storefront origin so sign-in and newly generated
+verification links do not point at localhost. Set `CLIENT_URL` explicitly to
+the public storefront origin in the API host regardless.
 Production password-reset email uses the
 configured SMTP mailer; development and test environments use `ConsoleMailer`,
 which does not log reset links or tokens.

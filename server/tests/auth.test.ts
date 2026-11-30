@@ -116,8 +116,10 @@ describe('Authentication and authorization', () => {
     expect(await User.countDocuments({ role: 'admin' })).toBe(0);
   });
 
-  it('sets httpOnly cookies on login without returning tokens in JSON', async () => {
+  it('allows the unverified initial admin to start MFA setup', async () => {
     const user = await createUser({ role: 'admin' });
+    expect(user.emailVerified).toBe(false);
+    expect(user.staffInvitationPending).toBe(false);
     const response = await login(user.email, PASSWORD, 'admin');
 
     expect(response.status).toBe(200);

@@ -11,6 +11,9 @@ describe('client origin normalization', () => {
     expect(normalizeClientOrigin('https://daintybloome.com/', true)).toBe(
       'https://www.daintybloome.com',
     );
+    expect(normalizeClientOrigin('http://localhost:3001', true)).toBe(
+      'https://www.daintybloome.com',
+    );
   });
 
   it('preserves local and non-production origins', () => {
@@ -36,6 +39,13 @@ describe('client origin normalization', () => {
       'https://www.daintybloome.com',
       'https://daintybloome.com',
       'https://preview.daintybloome.com',
+    ]);
+  });
+
+  it('allows the owned production hostnames when deployed env still says localhost', () => {
+    expect(getAllowedClientOrigins('http://localhost:3001', [], true)).toEqual([
+      'https://www.daintybloome.com',
+      'https://daintybloome.com',
     ]);
   });
 
