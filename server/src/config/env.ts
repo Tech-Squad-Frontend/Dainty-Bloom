@@ -3,7 +3,10 @@ import { z } from 'zod';
 import { loadEnvironment } from './loadEnvironment';
 import { validateStripeEnvironment } from './stripeEnvValidation';
 import { validateMongoConnection } from './mongoConnection';
-import { normalizeClientOrigin } from './clientOrigin';
+import {
+  getAllowedClientOrigins,
+  normalizeClientOrigin,
+} from './clientOrigin';
 
 loadEnvironment();
 
@@ -15,6 +18,16 @@ export const envSchema = z
     PORT: z.coerce.number().int().positive().default(3000),
     MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
     CLIENT_URL: z.string().url('CLIENT_URL must be a valid URL'),
+    CLIENT_ALLOWED_ORIGINS: z
+      .string()
+      .optional()
+      .default('')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      ),
     API_PUBLIC_URL: z.string().url('API_PUBLIC_URL must be a valid URL'),
     JWT_ACCESS_SECRET: z
       .string()
@@ -275,6 +288,47 @@ export const envSchema = z
     ),
   })
   .superRefine((configuration, context) => {
+    configuration.CLIENT_ALLOWED_ORIGINS.forEach((origin, index) => {
+      try {
+        const url = new URL(origin);
+        const isLoopback =
+          url.hostname === 'localhost' ||
+          url.hostname === '127.0.0.1' ||
+          url.hostname === '[::1]';
+        if (
+          !['http:', 'https:'].includes(url.protocol) ||
+          url.username ||
+          url.password ||
+          url.pathname !== '/' ||
+          url.search ||
+          url.hash
+        ) {
+          context.addIssue({
+            code: 'custom',
+            path: ['CLIENT_ALLOWED_ORIGINS', index],
+            message:
+              'Each allowed client value must be an origin without a path',
+          });
+        } else if (
+          configuration.NODE_ENV === 'production' &&
+          url.protocol !== 'https:' &&
+          !isLoopback
+        ) {
+          context.addIssue({
+            code: 'custom',
+            path: ['CLIENT_ALLOWED_ORIGINS', index],
+            message: 'Allowed client origins must use HTTPS in production',
+          });
+        }
+      } catch {
+        context.addIssue({
+          code: 'custom',
+          path: ['CLIENT_ALLOWED_ORIGINS', index],
+          message: 'Each allowed client value must be a valid absolute URL',
+        });
+      }
+    });
+
     if (configuration.NODE_ENV === 'production') {
       for (const [path, value] of [
         ['CLIENT_URL', configuration.CLIENT_URL],
@@ -457,13 +511,18 @@ export const envSchema = z
       });
     }
   })
-  .transform((configuration) => ({
-    ...configuration,
-    CLIENT_URL: normalizeClientOrigin(
-      configuration.CLIENT_URL,
-      configuration.NODE_ENV === 'production',
-    ),
-  }));
+  .transform((configuration) => {
+    const isProduction = configuration.NODE_ENV === 'production';
+    return {
+      ...configuration,
+      CLIENT_URL: normalizeClientOrigin(configuration.CLIENT_URL, isProduction),
+      CLIENT_ALLOWED_ORIGINS: getAllowedClientOrigins(
+        configuration.CLIENT_URL,
+        configuration.CLIENT_ALLOWED_ORIGINS,
+        isProduction,
+      ),
+    };
+  });
 
 const envResult = envSchema.safeParse(process.env);
 

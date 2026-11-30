@@ -59,6 +59,7 @@ no safe default; optional settings are shown with their defaults.
 | `PORT`                                                                                     | HTTP port; default `3000`                                                                  |
 | `MONGODB_URI`                                                                              | Required MongoDB connection string                                                         |
 | `CLIENT_URL`                                                                               | Required credentialed CORS origin; production uses `https://www.daintybloome.com`          |
+| `CLIENT_ALLOWED_ORIGINS`                                                                   | Optional comma-separated exact extra frontend origins for CORS and CSRF                    |
 | `API_PUBLIC_URL`                                                                           | Required public API base URL for unsubscribe links                                         |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`                                                  | Required independent secrets, at least 32 characters                                       |
 | `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`                                                    | Access/refresh token lifetime; defaults `15m` / `7d`                                       |
@@ -426,9 +427,11 @@ cookies only. Set `COOKIE_SECRET`, `COOKIE_SAMESITE`, optional `COOKIE_DOMAIN`,
 `PASSWORD_RESET_TTL` in `.env`. Set `API_PUBLIC_URL` to the public base URL of
 the Express API so newsletter unsubscribe links point to the correct service.
 State-changing API requests must include
-`X-Requested-With: dainty-bloom`; requests from the configured `CLIENT_URL` are
-also enforced by credentialed CORS. The production apex domain is normalized
-to `https://www.daintybloome.com`, which is the live storefront origin.
+`X-Requested-With: dainty-bloom`; requests from the configured `CLIENT_URL` or
+an exact origin in `CLIENT_ALLOWED_ORIGINS` are enforced by credentialed CORS
+and CSRF checks. Configure the frontend's exact deployed origin in the API
+host's environment settings, without a path or trailing route. The production
+apex domain is normalized to `https://www.daintybloome.com` for generated links.
 Production password-reset email uses the
 configured SMTP mailer; development and test environments use `ConsoleMailer`,
 which does not log reset links or tokens.
@@ -1813,7 +1816,8 @@ categories that have no products.
 - `express.raw()` is mounted only on the Stripe webhook before JSON parsing.
   The webhook is exempt from CORS, CSRF, and the general rate limiter; webhook
   signatures remain mandatory.
-- Credentialed CORS accepts only `CLIENT_URL`. All state-changing `/api`
+- Credentialed CORS accepts only `CLIENT_URL` and exact origins listed in
+  `CLIENT_ALLOWED_ORIGINS`. All state-changing `/api`
   requests require `X-Requested-With: dainty-bloom` except the signed webhook.
   The global API rate limiter also covers public writes.
 - Private uploads are not served as static/public files. `.gitignore` excludes

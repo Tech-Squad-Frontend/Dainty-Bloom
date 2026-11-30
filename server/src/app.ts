@@ -50,7 +50,7 @@ app.use(
 );
 app.use(
   cors({
-    origin: env.CLIENT_URL,
+    origin: env.CLIENT_ALLOWED_ORIGINS,
     credentials: true,
     methods: ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: [

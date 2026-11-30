@@ -2,6 +2,7 @@ import request from 'supertest';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { app } from '../src/app';
+import { env } from '../src/config/env';
 
 const CSRF_HEADER = { 'X-Requested-With': 'dainty-bloom' };
 
@@ -88,6 +89,40 @@ describe('Web application security headers and request guards', () => {
     expect(rejected.body.error.code).toBe('CSRF_TOKEN_INVALID');
   }, 15_000);
 
+  it('accepts an explicitly configured additional frontend origin', async () => {
+    const additionalOrigin = 'https://preview.daintybloome.com';
+    env.CLIENT_ALLOWED_ORIGINS.push(additionalOrigin);
+
+    try {
+      const issued = await request(app)
+        .get('/api/auth/csrf')
+        .set('Origin', additionalOrigin);
+      const token = issued.body.data.csrfToken as string;
+      const cookie = (issued.headers['set-cookie'] as string[])
+        .find((value) => value.startsWith('daintyCsrfToken='))
+        ?.split(';')[0];
+
+      expect(issued.headers['access-control-allow-origin']).toBe(
+        additionalOrigin,
+      );
+      expect(cookie).toBeTruthy();
+
+      const response = await request(app)
+        .post('/api/__origin-test')
+        .set('Origin', additionalOrigin)
+        .set(CSRF_HEADER)
+        .set('X-CSRF-Token', token)
+        .set('Cookie', cookie ?? '')
+        .send({});
+
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe('NOT_FOUND');
+    } finally {
+      const index = env.CLIENT_ALLOWED_ORIGINS.indexOf(additionalOrigin);
+      if (index >= 0) env.CLIENT_ALLOWED_ORIGINS.splice(index, 1);
+    }
+  });
+
   it('rejects NoSQL operators, prototype keys, and deeply nested JSON', async () => {
     const issued = await request(app).get('/api/auth/csrf');
     const token = issued.body.data.csrfToken as string;
@@ -97,7 +132,11 @@ describe('Web application security headers and request guards', () => {
     for (const body of [
       { email: { $gt: '' }, password: 'password' },
       { email: 'customer@example.com', password: 'password', constructor: {} },
-      { email: 'customer@example.com', password: 'password', nested: createDeepObject(25) },
+      {
+        email: 'customer@example.com',
+        password: 'password',
+        nested: createDeepObject(25),
+      },
     ]) {
       const response = await request(app)
         .post('/api/auth/login')

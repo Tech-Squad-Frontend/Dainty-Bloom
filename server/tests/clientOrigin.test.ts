@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizeClientOrigin } from '../src/config/clientOrigin';
+import {
+  getAllowedClientOrigins,
+  isAllowedClientOrigin,
+  normalizeClientOrigin,
+} from '../src/config/clientOrigin';
 
 describe('client origin normalization', () => {
   it('uses the live www origin when production is configured with the apex', () => {
@@ -16,5 +20,39 @@ describe('client origin normalization', () => {
     expect(normalizeClientOrigin('https://preview.example.com', true)).toBe(
       'https://preview.example.com',
     );
+  });
+
+  it('keeps additional deployed frontend origins explicit and deduplicated', () => {
+    expect(
+      getAllowedClientOrigins('https://daintybloome.com', [], true),
+    ).toEqual(['https://www.daintybloome.com', 'https://daintybloome.com']);
+    expect(
+      getAllowedClientOrigins(
+        'https://daintybloome.com',
+        ['https://daintybloome.com/', 'https://preview.daintybloome.com'],
+        true,
+      ),
+    ).toEqual([
+      'https://www.daintybloome.com',
+      'https://daintybloome.com',
+      'https://preview.daintybloome.com',
+    ]);
+  });
+
+  it('checks request origins against the exact allowlist', () => {
+    const allowedOrigins = [
+      'https://www.daintybloome.com',
+      'https://preview.daintybloome.com',
+    ];
+
+    expect(
+      isAllowedClientOrigin(
+        'https://preview.daintybloome.com/admin/login',
+        allowedOrigins,
+      ),
+    ).toBe(true);
+    expect(
+      isAllowedClientOrigin('https://untrusted.example', allowedOrigins),
+    ).toBe(false);
   });
 });
